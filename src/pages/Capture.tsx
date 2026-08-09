@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles, Copy, ListTodo, Check } from 'lucide-react';
+import { Sparkles, Copy, ListTodo, Check, FileText, Briefcase } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { TodoItem } from '../lib/supabase';
 
@@ -12,6 +12,16 @@ export function Capture() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [addedToReminders, setAddedToReminders] = useState(false);
+  const [pushingToNotion, setPushingToNotion] = useState(false);
+  const [pushingToJira, setPushingToJira] = useState(false);
+  const [notionDone, setNotionDone] = useState(false);
+  const [jiraDone, setJiraDone] = useState(false);
+
+  const getSession = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Not authenticated');
+    return session.access_token;
+  };
 
   const handleCapture = async () => {
     const trimmed = rawText.trim();
@@ -23,10 +33,7 @@ export function Capture() {
     setTodos([]);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) {
-        throw new Error('Not authenticated');
-      }
+      const token = await getSession();
 
       const fnUrl =
         'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/ai-chat';
@@ -34,7 +41,7 @@ export function Capture() {
       const response = await fetch(fnUrl, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -43,15 +50,10 @@ export function Capture() {
         }),
       });
 
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Edge function call failed');
-      }
-
       const data = await response.json();
 
-      if (data.error) {
-        throw new Error(data.error);
+      if (!response.ok || data.error) {
+        throw new Error(data.error || `Edge function returned ${response.status}`);
       }
 
       if (data.statusUpdate) setStatusUpdate(data.statusUpdate);
@@ -62,9 +64,81 @@ export function Capture() {
         );
       }
     } catch (err) {
-      setError("We couldn't process your text — try again?");
+      const message =
+        err instanceof Error ? err.message : 'Unknown error';
+      setError(message || "We couldn't process your text — try again?");
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handlePushToNotion = async () => {
+    if (!statusUpdate) return;
+    setPushingToNotion(true);
+    setNotionDone(false);
+    try {
+      const token = await getSession();
+      const response = await fetch(
+        'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/notion-push',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            title: statusUpdate.slice(0, 60) + '…',
+            content: statusUpdate,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok || data.error) {
+        throw new Error(data.error || `Notion returned ${response.status}`);
+      }
+      setNotionDone(true);
+      setTimeout(() => setNotionDone(false), 3000);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Notion push failed';
+      setError(message);
+    } finally {
+      setPushingToNotion(false);
+    }
+  };
+
+  const handlePushToJira = async () => {
+    if (!statusUpdate) return;
+    setPushingToJira(true);
+    setJiraDone(false);
+    try {
+      const token = await getSession();
+      const response = await fetch(
+        'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/jira-push',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            title: statusUpdate.slice(0, 80),
+            content: statusUpdate,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok || data.error) {
+        throw new Error(data.error || `Jira returned ${response.status}`);
+      }
+      setJiraDone(true);
+      setTimeout(() => setJiraDone(false), 3000);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Jira push failed';
+      setError(message);
+    } finally {
+      setPushingToJira(false);
     }
   };
 
@@ -187,6 +261,26 @@ export function Capture() {
               <p className="text-[15px] text-foreground leading-relaxed">
                 {statusUpdate}
               </p>
+
+              {/* Push actions */}
+              <div className="flex gap-2 mt-3 pt-3 border-t border-border">
+                <button
+                  onClick={handlePushToNotion}
+                  disabled={pushingToNotion}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-elevated hover:bg-border/30 text-[13px] text-foreground-muted hover:text-foreground transition-all duration-150 disabled:opacity-40 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  {notionDone ? 'Pushed ✓' : pushingToNotion ? '…' : 'Push to Notion'}
+                </button>
+                <button
+                  onClick={handlePushToJira}
+                  disabled={pushingToJira}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-elevated hover:bg-border/30 text-[13px] text-foreground-muted hover:text-foreground transition-all duration-150 disabled:opacity-40 cursor-pointer"
+                >
+                  <Briefcase className="w-4 h-4" />
+                  {jiraDone ? 'Pushed ✓' : pushingToJira ? '…' : 'Push to Jira'}
+                </button>
+              </div>
             </div>
 
             {/* Extracted To-dos */}

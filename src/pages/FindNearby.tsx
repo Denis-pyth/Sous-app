@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { MapPin, Search, UtensilsCrossed, Coffee, ShoppingBag } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
@@ -25,40 +25,58 @@ export function FindNearby() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const categoryRef = useRef<NearbyCategory>('any');
 
-  const handleSearch = async () => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
+  const doSearch = useCallback(
+    async (cat: NearbyCategory, q: string) => {
+      setSearching(true);
+      setError(null);
+      setHasSearched(true);
 
-    setSearching(true);
-    setError(null);
-    setHasSearched(true);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Not authenticated');
 
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error('Not authenticated');
+        const response = await fetch(
+          'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/brightdata-search',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${session.access_token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ category: cat, query: q }),
+          }
+        );
 
-      const response = await fetch(
-        'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/brightdata-search',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ category, query: trimmed }),
+        const data = await response.json();
+
+        if (!response.ok || data.error) {
+          throw new Error(data.error || `Search returned ${response.status}`);
         }
-      );
 
-      if (!response.ok) throw new Error('Search failed');
+        setResults(data.results || []);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "We couldn't complete your search";
+        setError(message);
+      } finally {
+        setSearching(false);
+      }
+    },
+    []
+  );
 
-      const data = await response.json();
-      setResults(data.results || []);
-    } catch {
-      setError("We couldn't complete your search — try again?");
-    } finally {
-      setSearching(false);
-    }
+  const handleCategoryChange = (key: NearbyCategory) => {
+    setCategory(key);
+    categoryRef.current = key;
+    setResults([]);
+    // Auto-search with a default query for this category
+    doSearch(key, query.trim());
+  };
+
+  const handleSearch = () => {
+    doSearch(category, query.trim());
   };
 
   return (
@@ -76,7 +94,7 @@ export function FindNearby() {
           {categories.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
-              onClick={() => setCategory(key)}
+              onClick={() => handleCategoryChange(key)}
               className={`flex items-center gap-2 px-4 py-3 rounded-xl border transition-all duration-150 cursor-pointer ${
                 category === key
                   ? 'bg-primary/10 border-primary text-primary'
@@ -96,12 +114,12 @@ export function FindNearby() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder="What are you looking for?"
+            placeholder="Refine your search (optional)"
             className="flex-1 bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-foreground placeholder:text-foreground-muted outline-none focus:border-primary transition-colors duration-200"
           />
           <button
             onClick={handleSearch}
-            disabled={!query.trim() || searching}
+            disabled={searching}
             className="shrink-0 w-12 h-12 flex items-center justify-center rounded-xl bg-primary text-white transition-all duration-150 active:scale-[0.97] hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Search className="w-5 h-5" />
@@ -173,11 +191,11 @@ export function FindNearby() {
               <Search className="w-7 h-7 text-foreground-muted" />
             </div>
             <h3 className="text-[15px] font-semibold text-foreground mb-1">
-              Find what you need
+              Pick a category to start
             </h3>
             <p className="text-[13px] text-foreground-muted max-w-xs leading-relaxed">
-              Pick a category, type what you're looking for, and I'll search the
-              web for you.
+              Tap a category above and I'll search nearby for you. Refine with the
+              text field if you want something specific.
             </p>
           </div>
         )}
@@ -185,4 +203,3 @@ export function FindNearby() {
     </div>
   );
 }
-

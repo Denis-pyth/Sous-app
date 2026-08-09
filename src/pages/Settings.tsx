@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Settings as SettingsIcon, LogOut, User, Mail, Calendar } from 'lucide-react';
+import { LogOut, User, Mail, Calendar, FileText, Briefcase } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabase';
 import type { Profile } from '../lib/supabase';
@@ -131,15 +131,25 @@ export function Settings() {
           </button>
 
           {/* Notion */}
-          <div className="flex items-center gap-3 px-4 py-3 opacity-40">
-            <SettingsIcon className="w-5 h-5 text-foreground-muted" />
-            <span className="text-[15px] text-foreground">Notion (coming soon)</span>
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
+            <FileText className="w-5 h-5 text-foreground-muted" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[15px] text-foreground">Notion</p>
+              <p className="text-[13px] text-foreground-muted">
+                Push status updates to your Notion workspace from Work Capture.
+              </p>
+            </div>
           </div>
 
           {/* Jira */}
-          <div className="flex items-center gap-3 px-4 py-3 opacity-40">
-            <SettingsIcon className="w-5 h-5 text-foreground-muted" />
-            <span className="text-[15px] text-foreground">Jira (coming soon)</span>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Briefcase className="w-5 h-5 text-foreground-muted" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[15px] text-foreground">Jira</p>
+              <p className="text-[13px] text-foreground-muted">
+                Create Jira issues from status updates in Work Capture.
+              </p>
+            </div>
           </div>
         </div>
 
