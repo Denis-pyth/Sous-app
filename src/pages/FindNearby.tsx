@@ -56,10 +56,8 @@ export function FindNearby() {
         }
 
         setResults(data.results || []);
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "We couldn't complete your search";
-        setError(message);
+      } catch {
+        setError("Nearby search is temporarily unavailable. Please try again later.");
       } finally {
         setSearching(false);
       }
