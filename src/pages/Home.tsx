@@ -24,7 +24,10 @@ export function Home() {
 
     switch (filter) {
       case 'today':
-        query = query.eq('is_completed', false).lte('due_date', today).order('due_date', { ascending: true });
+        query = query
+          .eq('is_completed', false)
+          .or(`due_date.is.null,due_date.lte.${today}`)
+          .order('due_date', { ascending: true });
         break;
       case 'scheduled':
         query = query.eq('is_completed', false).gt('due_date', today).order('due_date', { ascending: true });

@@ -12,7 +12,7 @@ function getCount(reminders: Reminder[], key: FilterKey): number {
   const today = new Date().toISOString().split('T')[0];
   switch (key) {
     case 'today':
-      return reminders.filter((r) => !r.is_completed && r.due_date && r.due_date <= today).length;
+      return reminders.filter((r) => !r.is_completed && (!r.due_date || r.due_date <= today)).length;
     case 'scheduled':
       return reminders.filter((r) => !r.is_completed && r.due_date && r.due_date > today).length;
     case 'important':
