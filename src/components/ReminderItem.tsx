@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Star, Trash2, Utensils, Moon } from 'lucide-react';
+import { Star, Trash2, Utensils, Moon, Pencil } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Reminder } from '../lib/supabase';
 
@@ -8,6 +8,7 @@ interface ReminderItemProps {
   onToggleComplete: (id: string, completed: boolean) => void;
   onToggleImportant: (id: string, important: boolean) => void;
   onDelete: (id: string) => void;
+  onEdit: (reminder: Reminder) => void;
 }
 
 function formatTime(time: string | null): string {
@@ -38,6 +39,7 @@ export function ReminderItem({
   onToggleComplete,
   onToggleImportant,
   onDelete,
+  onEdit,
 }: ReminderItemProps) {
   const [removing, setRemoving] = useState(false);
   const completed = reminder.is_completed;
@@ -68,8 +70,9 @@ export function ReminderItem({
           className="overflow-hidden mb-2"
         >
           <div
+            onClick={() => onEdit(reminder)}
             className={`flex items-center gap-3 px-4 py-3.5 rounded-xl border border-border transition-all duration-200 cursor-pointer ${
-              completed ? 'opacity-50' : 'bg-surface hover:bg-surface-elevated'
+              completed ? 'opacity-50' : 'bg-surface hover:bg-surface-elevated active:bg-surface-elevated'
             }`}
           >
             {/* Checkbox */}
@@ -130,41 +133,54 @@ export function ReminderItem({
             </div>
 
             {/* Actions */}
-            {!completed && (
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleImportant(reminder.id, !reminder.is_important);
-                  }}
-                  className={`p-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
-                    reminder.is_important
-                      ? 'text-warning'
-                      : 'text-foreground-muted hover:text-foreground'
-                  }`}
-                  aria-label={
-                    reminder.is_important
-                      ? 'Remove importance'
-                      : 'Mark as important'
-                  }
-                >
-                  <Star
-                    className="w-4 h-4"
-                    fill={reminder.is_important ? 'currentColor' : 'none'}
-                  />
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete();
-                  }}
-                  className="p-1.5 rounded-lg text-foreground-muted hover:text-destructive transition-colors duration-150 cursor-pointer"
-                  aria-label="Delete reminder"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(reminder);
+                }}
+                className="p-1.5 rounded-lg text-foreground-muted hover:text-primary transition-colors duration-150 cursor-pointer"
+                aria-label="Edit reminder"
+                title="Edit reminder"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+              {!completed && (
+                <>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleImportant(reminder.id, !reminder.is_important);
+                    }}
+                    className={`p-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
+                      reminder.is_important
+                        ? 'text-warning'
+                        : 'text-foreground-muted hover:text-foreground'
+                    }`}
+                    aria-label={
+                      reminder.is_important
+                        ? 'Remove importance'
+                        : 'Mark as important'
+                    }
+                  >
+                    <Star
+                      className="w-4 h-4"
+                      fill={reminder.is_important ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete();
+                    }}
+                    className="p-1.5 rounded-lg text-foreground-muted hover:text-destructive transition-colors duration-150 cursor-pointer"
+                    aria-label="Delete reminder"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </motion.div>
       )}
