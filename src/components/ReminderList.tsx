@@ -9,6 +9,7 @@ interface ReminderListProps {
   onToggleComplete: (id: string, completed: boolean) => void;
   onToggleImportant: (id: string, important: boolean) => void;
   onDelete: (id: string) => void;
+  onEdit: (reminder: Reminder) => void;
 }
 
 function getEmptyMessage(filter: FilterKey): { title: string; subtitle: string } {
@@ -43,6 +44,7 @@ export function ReminderList({
   onToggleComplete,
   onToggleImportant,
   onDelete,
+  onEdit,
 }: ReminderListProps) {
   if (loading) {
     return (
@@ -94,6 +96,7 @@ export function ReminderList({
           onToggleComplete={onToggleComplete}
           onToggleImportant={onToggleImportant}
           onDelete={onDelete}
+          onEdit={onEdit}
         />
       ))}
     </div>
