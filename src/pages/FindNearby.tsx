@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef } from 'react';
-import { MapPin, Search, UtensilsCrossed, Coffee, ShoppingBag } from 'lucide-react';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { MapPin, Search, UtensilsCrossed, Coffee, ShoppingBag, Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 type NearbyCategory = 'food' | 'chill' | 'supplies' | 'any';
@@ -25,7 +25,11 @@ export function FindNearby() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
-  const categoryRef = useRef<NearbyCategory>('any');
+  const [defaultLocation, setDefaultLocation] = useState<string | null>(null);
+  const [locating, setLocating] = useState(true);
+
+  // Keep the resolved location in a ref so callbacks never read a stale value.
+  const defaultLocationRef = useRef<string | null>(null);
 
   const doSearch = useCallback(
     async (cat: NearbyCategory, q: string) => {
@@ -57,7 +61,7 @@ export function FindNearby() {
 
         setResults(data.results || []);
       } catch {
-        setError("Nearby search is temporarily unavailable. Please try again later.");
+        setError('Nearby search is temporarily unavailable. Please try again later.');
       } finally {
         setSearching(false);
       }
@@ -65,16 +69,76 @@ export function FindNearby() {
     []
   );
 
+  // Resolve the effective query: when the user hasn't named a place,
+  // auto-append their detected location (e.g. "near Ile-Ife, Nigeria").
+  const buildQuery = useCallback((raw: string) => {
+    const q = raw.trim();
+    const loc = defaultLocationRef.current;
+    if (!loc) return q;
+    if (!q) return `near ${loc}`;
+    // If they already typed a location hint, respect it as-is.
+    if (/\b(near|in|at|around)\b/i.test(q) || q.includes(',')) return q;
+    return `${q} near ${loc}`;
+  }, []);
+
+  // Detect the user's location once on page load and use it as the default.
+  useEffect(() => {
+    let cancelled = false;
+    if (!('geolocation' in navigator)) {
+      setLocating(false);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords;
+
+        // Fallback: raw coordinates so we always have a default.
+        let loc = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+
+        // Try to resolve a readable city name (CORS-enabled, no key required).
+        try {
+          const res = await fetch(
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const place = data.city || data.locality || data.principalSubdivision;
+            if (place) loc = data.countryName ? `${place}, ${data.countryName}` : place;
+          }
+        } catch {
+          // Keep the raw-coordinates fallback.
+        }
+
+        if (cancelled) return;
+        defaultLocationRef.current = loc;
+        setDefaultLocation(loc);
+        setLocating(false);
+        // Run the default search immediately so results appear without typing.
+        doSearch('any', `near ${loc}`);
+      },
+      () => {
+        if (cancelled) return;
+        setLocating(false);
+        // No permission/location: fall back to unlocated search behavior.
+      },
+      { timeout: 10000, maximumAge: 600000 }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [doSearch]);
+
   const handleCategoryChange = (key: NearbyCategory) => {
     setCategory(key);
-    categoryRef.current = key;
     setResults([]);
-    // Auto-search with a default query for this category
-    doSearch(key, query.trim());
+    // Auto-search for this category, using the detected location as the default.
+    doSearch(key, buildQuery(query));
   };
 
   const handleSearch = () => {
-    doSearch(category, query.trim());
+    doSearch(category, buildQuery(query));
   };
 
   return (
@@ -84,6 +148,20 @@ export function FindNearby() {
         <p className="text-[13px] text-foreground-muted mt-1">
           Search for food prices, chill spots, or work supplies near you.
         </p>
+
+        {locating && (
+          <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-border">
+            <Loader2 className="w-3.5 h-3.5 text-foreground-muted animate-spin" />
+            <span className="text-[12px] text-foreground-muted">Detecting your location…</span>
+          </div>
+        )}
+
+        {!locating && defaultLocation && (
+          <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20">
+            <MapPin className="w-3.5 h-3.5 text-primary" />
+            <span className="text-[12px] font-medium text-primary">Using your location: {defaultLocation}</span>
+          </div>
+        )}
       </header>
 
       <div className="px-5 flex-1">
@@ -112,12 +190,18 @@ export function FindNearby() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder="Refine your search (optional)"
+            placeholder={
+              defaultLocation
+                ? 'Refine your search (e.g. cheap food)'
+                : 'Search a location (e.g. Ile-Ife, Nigeria)'
+            }
+            aria-label="Refine search"
             className="flex-1 bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-foreground placeholder:text-foreground-muted outline-none focus:border-primary transition-colors duration-200"
           />
           <button
             onClick={handleSearch}
             disabled={searching}
+            aria-label="Search"
             className="shrink-0 w-12 h-12 flex items-center justify-center rounded-xl bg-primary text-white transition-all duration-150 active:scale-[0.97] hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Search className="w-5 h-5" />
@@ -183,17 +267,20 @@ export function FindNearby() {
           </div>
         )}
 
-        {!hasSearched && (
+        {!hasSearched && !searching && (
           <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
             <div className="w-16 h-16 rounded-full bg-surface flex items-center justify-center mb-4">
               <Search className="w-7 h-7 text-foreground-muted" />
             </div>
             <h3 className="text-[15px] font-semibold text-foreground mb-1">
-              Pick a category to start
+              {locating ? 'Finding your location…' : 'Pick a category to start'}
             </h3>
             <p className="text-[13px] text-foreground-muted max-w-xs leading-relaxed">
-              Tap a category above and I'll search nearby for you. Refine with the
-              text field if you want something specific.
+              {locating
+                ? "I'll search nearby automatically once I know where you are."
+                : defaultLocation
+                  ? 'Tap a category above and I\'ll search near your location. Refine with the text field if you want something specific.'
+                  : 'Tap a category above and I\'ll search nearby for you. Type a place if location is unavailable.'}
             </p>
           </div>
         )}
