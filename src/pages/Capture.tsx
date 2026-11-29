@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BookOpen, CheckCircle2 } from 'lucide-react';
 import { useAutosaveDraft } from '../hooks/useAutosaveDraft';
 import { useAuth } from '../hooks/useAuth';
 import { useCaptureMutation } from '../features/capture/hooks/useCaptureMutation';
 import { useIntegrationDispatch } from '../features/capture/hooks/useIntegrationDispatch';
+import { useWorkJournal } from '../features/journal/useWorkJournal';
 import { BraindumpEditor } from '../features/capture/components/BraindumpEditor';
 import { StandupResultCard } from '../features/capture/components/StandupResultCard';
 import { ExtractedTodoList } from '../features/capture/components/ExtractedTodoList';
@@ -38,10 +41,22 @@ export function Capture() {
     addTodosToReminders,
   } = useIntegrationDispatch();
 
+  const { addLog } = useWorkJournal();
+  const [justLogged, setJustLogged] = useState(false);
+
   const handleProcess = () => {
     captureMutation.mutate(rawText, {
       onSuccess: (data) => {
         setResult(data);
+        // Automatically preserve in Work Journal
+        addLog({
+          rawText,
+          statusUpdate: data.statusUpdate,
+          accomplishments: data.accomplishments || [],
+          blockers: data.blockers || [],
+          nextSteps: data.todos || [],
+        });
+        setJustLogged(true);
       },
     });
   };
@@ -68,10 +83,10 @@ export function Capture() {
       {/* Page Header */}
       <header className="mb-6 space-y-1">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-          Work Capture
+          Daily Work Log
         </h1>
         <p className="text-[14px] text-foreground-muted">
-          Dump what you built, fixed, or got blocked on. Sous turns it into clean evidence and daily standup.
+          Log what you accomplished, handled, or tackled today. Sous turns your raw notes into a crisp daily update and permanent proof of work.
         </p>
       </header>
 
@@ -92,6 +107,25 @@ export function Capture() {
         {/* Results view when generated */}
         {result && (
           <div className="space-y-6 pt-2 animate-in fade-in-50 duration-300">
+            {/* Auto-logged to Journal notification banner */}
+            {justLogged && (
+              <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
+                <div className="flex items-center gap-2 text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span className="font-medium">
+                    Evidence automatically logged to your Work Journal!
+                  </span>
+                </div>
+                <Link
+                  to="/journal"
+                  className="flex items-center gap-1 font-semibold text-primary hover:underline"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>View Timeline →</span>
+                </Link>
+              </div>
+            )}
+
             {/* Formatted Standup Card */}
             <StandupResultCard
               statusUpdate={result.statusUpdate}
