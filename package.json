@@ -11,6 +11,8 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.112.2",
     "@tailwindcss/vite": "^4.1.18",
+    "@tanstack/react-query": "^5.108.4",
+    "canvas-confetti": "^1.9.4",
     "framer-motion": "^13.0.0",
     "lucide-react": "^1.30.0",
     "react": "^18.3.1",
@@ -21,6 +23,7 @@
   },
   "devDependencies": {
     "@playwright/cli": "^0.1.18",
+    "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^24.10.1",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
