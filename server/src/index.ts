@@ -60,19 +60,16 @@ app.post('/api/capture', async (req, res) => {
 // 3-to-6 Month Performance Appraisal & Brag Sheet Generator
 app.post('/api/work-logs/generate-review', async (req, res) => {
   try {
-    const { timeframe = '6_months' } = req.body;
+    const { timeframe = '3_months', format = 'executive_appraisal', logs = [] } = req.body;
 
-    res.json({
-      timeframe,
-      totalLogsAnalyzed: 0,
-      executiveSummary: 'Connect your PostgreSQL database to generate 6-month retrospective reviews.',
-      impactBreakdown: [],
-      skillsDemonstrated: [],
-      fullMarkdown: '## 6-Month Review Summary\n\nNo past entries found yet.',
-    });
-  } catch (err) {
-    console.error('[POST /api/work-logs/generate-review] Error:', err);
-    res.status(500).json({ error: 'Failed to generate review' });
+    const provider = getAIProvider();
+    const review = await provider.generateReview(logs, timeframe, format);
+
+    res.json(review);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to generate review';
+    console.error('[POST /api/work-logs/generate-review] Error:', message);
+    res.status(500).json({ error: message });
   }
 });
 
