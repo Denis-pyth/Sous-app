@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Loader2, CheckCircle2, RotateCcw, AlertCircle } from 'lucide-react';
+import { ArrowRight, Loader2, CheckCircle2, RotateCcw, AlertCircle } from 'lucide-react';
 
 interface BraindumpEditorProps {
   value: string;
@@ -14,10 +14,10 @@ interface BraindumpEditorProps {
 }
 
 const QUICK_STARTERS = [
-  'Fixed authentication token bug',
-  'Merged payment gateway integration PR',
-  'Debugging Redis memory leak on staging',
-  'Aligned with designer on responsive dashboard',
+  'Resolved supplier logistics delay & cleared freight',
+  'Conducted on-site inspection & safety compliance audit',
+  'Drafted contract brief & aligned with legal team',
+  'Debugged token race condition & merged PR',
 ];
 
 export function BraindumpEditor({
@@ -69,34 +69,33 @@ export function BraindumpEditor({
       )}
 
       {/* Main Textarea Container */}
-      <div className="relative rounded-2xl bg-surface border border-border focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/10 transition-all duration-200">
+      <div className="relative rounded-xl bg-surface border border-border focus-within:border-primary/60 focus-within:ring-1 focus-within:ring-primary/20 transition-all duration-200">
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Exhausted after a long day? Braindump here...
-e.g. Fixed the iOS push notification bug, deployed staging v2.4, reviewed 3 PRs, but still blocked on AWS production keys."
+          placeholder="What did you work on or handle today? Jot down bullet points, raw thoughts, or quick notes...&#10;&#10;e.g. Cleared 4 vendor invoices, handled the on-site safety walkthrough, drafted client agreement terms, but still waiting on regional approval."
           rows={6}
-          className="w-full bg-transparent px-4 py-3.5 text-[15px] leading-relaxed text-foreground placeholder:text-foreground-muted/60 resize-none outline-none"
+          className="w-full bg-transparent px-4 py-3.5 text-[14px] sm:text-[15px] leading-relaxed text-foreground placeholder:text-foreground-muted/50 resize-none outline-none"
         />
 
         {/* Footer inside Textarea */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-border/50 text-xs text-foreground-muted">
+        <div className="flex items-center justify-between px-4 py-2 border-t border-border/50 text-xs text-foreground-muted">
           <div className="flex items-center gap-3">
             {saveStatus === 'saved' && value.trim() && (
-              <span className="flex items-center gap-1 text-[11px] text-emerald-500 font-medium">
+              <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Draft saved locally
               </span>
             )}
             {saveStatus === 'saving' && (
-              <span className="flex items-center gap-1 text-[11px] text-amber-500 font-medium">
+              <span className="flex items-center gap-1 text-[11px] text-amber-400 font-medium">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Saving draft...
               </span>
             )}
-            <span className="text-[11px] opacity-70">
-              {wordCount} words
+            <span className="text-[11px] font-mono opacity-70">
+              {wordCount} {wordCount === 1 ? 'word' : 'words'}
             </span>
           </div>
 
@@ -113,18 +112,18 @@ e.g. Fixed the iOS push notification bug, deployed staging v2.4, reviewed 3 PRs,
                 Clear
               </button>
             )}
-            <span className="hidden sm:inline-block text-[11px] text-foreground-muted/60">
-              Ctrl+Enter to generate
+            <span className="hidden sm:inline-block text-[11px] font-mono text-foreground-muted/60">
+              Ctrl+Enter
             </span>
           </div>
         </div>
       </div>
 
-      {/* Quick Starter Chips */}
+      {/* Quick Starters across professions */}
       {!value && (
         <div className="space-y-1.5 pt-1">
-          <p className="text-[11px] font-medium text-foreground-muted uppercase tracking-wider">
-            Quick starters:
+          <p className="text-[11px] font-medium text-foreground-muted tracking-wide uppercase">
+            Example starters:
           </p>
           <div className="flex flex-wrap gap-1.5">
             {QUICK_STARTERS.map((starter, idx) => (
@@ -132,7 +131,7 @@ e.g. Fixed the iOS push notification bug, deployed staging v2.4, reviewed 3 PRs,
                 key={idx}
                 type="button"
                 onClick={() => appendStarter(starter)}
-                className="text-[12px] px-2.5 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-border/80 text-foreground-muted hover:text-foreground transition-all cursor-pointer"
+                className="text-[12px] px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-border text-foreground-muted hover:text-foreground transition-all cursor-pointer text-left"
               >
                 + {starter}
               </button>
@@ -154,17 +153,17 @@ e.g. Fixed the iOS push notification bug, deployed staging v2.4, reviewed 3 PRs,
         type="button"
         onClick={onProcess}
         disabled={isProcessing || !value.trim()}
-        className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-primary hover:bg-primary-hover text-white text-[14px] font-semibold transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-sm shadow-primary/20"
+        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-all duration-150 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs"
       >
         {isProcessing ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
-            Analyzing your work & crafting standup...
+            <span>Structuring your daily update…</span>
           </>
         ) : (
           <>
-            <Sparkles className="w-4 h-4" />
-            Transform into Standup & Proof of Work
+            <span>Compile Daily Work Update</span>
+            <ArrowRight className="w-4 h-4" />
           </>
         )}
       </button>

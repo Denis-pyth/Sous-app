@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { ListTodo, Sparkles, Settings, LogIn } from 'lucide-react';
+import { ListTodo, PenLine, Settings, LogIn, BookOpen } from 'lucide-react';
 import { SignInModal } from './SignInModal';
 import { useAuth } from '../hooks/useAuth';
 
 const tabs = [
   {
     to: '/',
-    icon: Sparkles,
+    icon: PenLine,
     label: 'Capture',
+  },
+  {
+    to: '/journal',
+    icon: BookOpen,
+    label: 'Journal',
   },
   {
     to: '/reminders',
@@ -32,12 +37,12 @@ export function Layout() {
       {/* Desktop Header Navigation (md and above) */}
       <header className="hidden md:flex items-center justify-between h-16 px-6 border-b border-border bg-surface/80 backdrop-blur-md sticky top-0 z-40">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-base">
-            S
+          <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-base font-mono">
+            L
           </div>
-          <span className="font-bold text-lg tracking-tight">Sous</span>
-          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-            Standup & Evidence
+          <span className="font-bold text-lg tracking-tight">Logit</span>
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-elevated text-foreground-muted border border-border">
+            Work Evidence & Daily Log
           </span>
         </div>
 
