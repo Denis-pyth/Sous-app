@@ -205,6 +205,54 @@ export function useWorkJournal() {
     return result;
   }, [logs]);
 
+  // Automatically roll a completed reminder into that day's verified accomplishments
+  const rollCompletedTaskIntoJournal = useCallback(
+    (taskTitle: string, completionDate?: string) => {
+      const targetDate = completionDate || new Date().toISOString().split('T')[0];
+      const accomplishmentText = taskTitle.trim();
+      if (!accomplishmentText) return;
+
+      setLogs((prev) => {
+        const existingIndex = prev.findIndex((log) => log.logDate === targetDate);
+
+        if (existingIndex >= 0) {
+          const existing = prev[existingIndex];
+          // Avoid duplicate entry if already present
+          if (existing.accomplishments.includes(accomplishmentText)) {
+            return prev;
+          }
+
+          const updatedLog: WorkLogDTO = {
+            ...existing,
+            accomplishments: [accomplishmentText, ...existing.accomplishments],
+            updatedAt: new Date().toISOString(),
+          };
+
+          const newLogs = [...prev];
+          newLogs[existingIndex] = updatedLog;
+          return newLogs;
+        } else {
+          // Create new work log for targetDate
+          const now = new Date();
+          const newLog: WorkLogDTO = {
+            id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            userId: 'current-user',
+            logDate: targetDate,
+            rawText: `Completed task: ${accomplishmentText}`,
+            statusUpdate: `### Daily Work Summary\n\n**Accomplishments:**\n- ${accomplishmentText}\n\n**Next Steps:**\n- Continue scheduled deliverables.`,
+            accomplishments: [accomplishmentText],
+            blockers: [],
+            nextSteps: [],
+            createdAt: now.toISOString(),
+            updatedAt: now.toISOString(),
+          };
+          return [newLog, ...prev];
+        }
+      });
+    },
+    []
+  );
+
   return {
     logs,
     addLog,
@@ -213,5 +261,6 @@ export function useWorkJournal() {
     resetToSeeds,
     stats,
     groupLogs,
+    rollCompletedTaskIntoJournal,
   };
 }
