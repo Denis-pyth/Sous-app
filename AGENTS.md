@@ -3,7 +3,7 @@
 ## Project Overview
 **Sous** is an open-source, local-first work journal, standup copilot, and proof-of-work tracker designed for tired builders, remote workers, and busy professionals. It turns messy, late-night braindumps into structured standups, actionable reminders, and permanent accomplishment logs.
 
-- **Repository Path:** `C:\Users\Admin\.gemini\antigravity\scratch\Sous-app`
+- **Repository Path:** `C:\Users\Admin\Desktop\Sous`
 - **GitHub Origin:** `https://github.com/Denis-pyth/Sous-app.git`
 - **Primary Tech Stack:**
   - React 18 + TypeScript + Vite
