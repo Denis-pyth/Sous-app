@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { getAIProvider } from './services/ai/index.js';
+import { pushToNotion } from './services/integrations/notion.js';
+import { pushToJira } from './services/integrations/jira.js';
 import { createAuthMiddleware } from './auth.js';
 import type { CaptureRequest, CaptureResponse } from './contracts/index.js';
 
@@ -73,7 +75,53 @@ app.post('/api/work-logs/generate-review', async (req, res) => {
   }
 });
 
+// -----------------------------------------------------------------------------
+// Live Integrations (Notion & Jira Dispatchers)
+// -----------------------------------------------------------------------------
+
+app.get('/api/integrations/status', (req, res) => {
+  res.json({
+    notionConfigured: Boolean(process.env.NOTION_API_KEY && process.env.NOTION_DATABASE_ID),
+    jiraConfigured: Boolean(
+      process.env.JIRA_DOMAIN &&
+        process.env.JIRA_EMAIL &&
+        process.env.JIRA_API_TOKEN &&
+        process.env.JIRA_PROJECT_KEY
+    ),
+  });
+});
+
+app.post('/api/integrations/notion/push', async (req, res) => {
+  try {
+    const { title, content, apiKey, databaseId } = req.body;
+    if (!title || !content) {
+      return res.status(400).json({ error: 'Title and content are required to push to Notion.' });
+    }
+    const result = await pushToNotion({ title, content, apiKey, databaseId });
+    res.json(result);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to push to Notion';
+    console.error('[POST /api/integrations/notion/push] Error:', message);
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/integrations/jira/push', async (req, res) => {
+  try {
+    const { title, content, domain, email, apiToken, projectKey } = req.body;
+    if (!title || !content) {
+      return res.status(400).json({ error: 'Title and content are required to create a Jira issue.' });
+    }
+    const result = await pushToJira({ title, content, domain, email, apiToken, projectKey });
+    res.json(result);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to push to Jira';
+    console.error('[POST /api/integrations/jira/push] Error:', message);
+    res.status(500).json({ error: message });
+  }
+});
+
 app.listen(PORT, () => {
-  console.log(`[Sous Server] Listening on http://localhost:${PORT}`);
-  console.log(`[Sous Server] Configured AI Provider: ${process.env.AI_PROVIDER || 'gemini'}`);
+  console.log(`[Logit Server] Listening on http://localhost:${PORT}`);
+  console.log(`[Logit Server] Configured AI Provider: ${process.env.AI_PROVIDER || 'gemini'}`);
 });
