@@ -1,91 +1,120 @@
 import { useState } from 'react';
-import { supabase } from '../../../lib/supabase';
 import type { TodoItem } from '../types';
+import type { IntegrationConfig } from '../../../hooks/useIntegrationConfig';
+import type { Reminder } from '../../../lib/supabase';
 
-async function getAccessToken(): Promise<string> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) {
-    throw new Error('Not authenticated. Please sign in or refresh.');
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const CONFIG_STORAGE_KEY = 'logit_integration_config';
+const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
+
+function getStoredConfig(): Partial<IntegrationConfig> {
+  try {
+    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
   }
-  return session.access_token;
+}
+
+export interface DispatchStatus {
+  loading: boolean;
+  done: boolean;
+  error: string | null;
+  url?: string | null;
+  issueKey?: string | null;
 }
 
 export function useIntegrationDispatch() {
-  const [notionStatus, setNotionStatus] = useState<{ loading: boolean; done: boolean; error: string | null }>({
+  const [notionStatus, setNotionStatus] = useState<DispatchStatus>({
     loading: false,
     done: false,
     error: null,
+    url: null,
   });
 
-  const [jiraStatus, setJiraStatus] = useState<{ loading: boolean; done: boolean; error: string | null }>({
+  const [jiraStatus, setJiraStatus] = useState<DispatchStatus>({
     loading: false,
     done: false,
     error: null,
+    url: null,
+    issueKey: null,
   });
 
-  const [remindersStatus, setRemindersStatus] = useState<{ loading: boolean; done: boolean; error: string | null }>({
+  const [remindersStatus, setRemindersStatus] = useState<{
+    loading: boolean;
+    done: boolean;
+    error: string | null;
+  }>({
     loading: false,
     done: false,
     error: null,
   });
 
   const pushToNotion = async (title: string, content: string) => {
-    setNotionStatus({ loading: true, done: false, error: null });
+    setNotionStatus({ loading: true, done: false, error: null, url: null });
     try {
-      const token = await getAccessToken();
-      const response = await fetch(
-        'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/notion-push',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            title: title.slice(0, 60) + '…',
-            content,
-          }),
-        }
-      );
+      const cfg = getStoredConfig();
+      const response = await fetch(`${API_BASE_URL}/api/integrations/notion/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `${title} — ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
+          content,
+          apiKey: cfg.notionApiKey || undefined,
+          databaseId: cfg.notionDatabaseId || undefined,
+        }),
+      }).catch(() => {
+        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+      });
+
       const data = await response.json();
       if (!response.ok || data.error) {
         throw new Error(data.error || `Notion sync failed with status ${response.status}`);
       }
-      setNotionStatus({ loading: false, done: true, error: null });
-      setTimeout(() => setNotionStatus((s) => ({ ...s, done: false })), 4000);
+
+      setNotionStatus({ loading: false, done: true, error: null, url: data.url });
+      setTimeout(() => setNotionStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Notion push failed';
-      setNotionStatus({ loading: false, done: false, error: msg });
+      setNotionStatus({ loading: false, done: false, error: msg, url: null });
     }
   };
 
   const pushToJira = async (title: string, content: string) => {
-    setJiraStatus({ loading: true, done: false, error: null });
+    setJiraStatus({ loading: true, done: false, error: null, url: null, issueKey: null });
     try {
-      const token = await getAccessToken();
-      const response = await fetch(
-        'https://oywloahxzzbekpcsueho.supabase.co/functions/v1/jira-push',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            title: title.slice(0, 80),
-            content,
-          }),
-        }
-      );
+      const cfg = getStoredConfig();
+      const response = await fetch(`${API_BASE_URL}/api/integrations/jira/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `${title} (${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
+          content,
+          domain: cfg.jiraDomain || undefined,
+          email: cfg.jiraEmail || undefined,
+          apiToken: cfg.jiraApiToken || undefined,
+          projectKey: cfg.jiraProjectKey || undefined,
+        }),
+      }).catch(() => {
+        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+      });
+
       const data = await response.json();
       if (!response.ok || data.error) {
         throw new Error(data.error || `Jira sync failed with status ${response.status}`);
       }
-      setJiraStatus({ loading: false, done: true, error: null });
-      setTimeout(() => setJiraStatus((s) => ({ ...s, done: false })), 4000);
+
+      setJiraStatus({
+        loading: false,
+        done: true,
+        error: null,
+        url: data.url,
+        issueKey: data.issueKey,
+      });
+      setTimeout(() => setJiraStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Jira push failed';
-      setJiraStatus({ loading: false, done: false, error: msg });
+      setJiraStatus({ loading: false, done: false, error: msg, url: null, issueKey: null });
     }
   };
 
@@ -93,19 +122,30 @@ export function useIntegrationDispatch() {
     if (todos.length === 0) return;
     setRemindersStatus({ loading: true, done: false, error: null });
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
+      const existingRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
+      const existing: Reminder[] = existingRaw ? JSON.parse(existingRaw) : [];
 
-      const rows = todos.map((todo) => ({
-        user_id: user.id,
+      const nowIso = new Date().toISOString();
+      const todayDate = nowIso.split('T')[0];
+
+      const newReminders: Reminder[] = todos.map((todo, idx) => ({
+        id: `rem-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+        user_id: 'guest',
         title: todo.title,
-        type: 'standard' as const,
-        due_date: todo.due_date || new Date().toISOString().split('T')[0],
-        source: 'work_capture' as const,
+        type: 'standard',
+        due_date: todo.due_date || todayDate,
+        due_time: null,
+        is_important: false,
+        is_completed: false,
+        completed_at: null,
+        created_at: nowIso,
+        updated_at: nowIso,
       }));
 
-      const { error } = await supabase.from('reminders').insert(rows);
-      if (error) throw error;
+      localStorage.setItem(
+        REMINDERS_STORAGE_KEY,
+        JSON.stringify([...newReminders, ...existing])
+      );
 
       setRemindersStatus({ loading: false, done: true, error: null });
       setTimeout(() => setRemindersStatus((s) => ({ ...s, done: false })), 3000);

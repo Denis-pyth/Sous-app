@@ -129,31 +129,24 @@ export function Capture() {
             {/* Formatted Standup Card */}
             <StandupResultCard
               statusUpdate={result.statusUpdate}
-              onPushToNotion={() =>
-                requireAuthFor('Notion', () =>
-                  pushToNotion('Daily Standup', result.statusUpdate)
-                )
-              }
-              onPushToJira={() =>
-                requireAuthFor('Jira', () =>
-                  pushToJira('Daily Standup', result.statusUpdate)
-                )
-              }
+              onPushToNotion={() => pushToNotion('Daily Work Log', result.statusUpdate)}
+              onPushToJira={() => pushToJira('Daily Work Log', result.statusUpdate)}
               isPushingNotion={notionStatus.loading}
               isNotionDone={notionStatus.done}
               notionError={notionStatus.error}
+              notionUrl={notionStatus.url}
               isPushingJira={jiraStatus.loading}
               isJiraDone={jiraStatus.done}
               jiraError={jiraStatus.error}
+              jiraUrl={jiraStatus.url}
+              jiraIssueKey={jiraStatus.issueKey}
             />
 
             {/* Extracted To-dos List */}
             {result.todos.length > 0 && (
               <ExtractedTodoList
                 todos={result.todos}
-                onAddSelectedToReminders={(selected: TodoItem[]) =>
-                  requireAuthFor('Reminders', () => addTodosToReminders(selected))
-                }
+                onAddSelectedToReminders={(selected: TodoItem[]) => addTodosToReminders(selected)}
                 isAdding={remindersStatus.loading}
                 isDone={remindersStatus.done}
                 error={remindersStatus.error}

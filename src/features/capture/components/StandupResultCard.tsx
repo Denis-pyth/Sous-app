@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Copy, Check, FileText, Briefcase, Sparkles, Share2 } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { Link } from 'react-router-dom';
+import { Copy, Check, FileText, Briefcase, ExternalLink } from 'lucide-react';
 
 interface StandupResultCardProps {
   statusUpdate: string;
@@ -9,9 +9,12 @@ interface StandupResultCardProps {
   isPushingNotion: boolean;
   isNotionDone: boolean;
   notionError?: string | null;
+  notionUrl?: string | null;
   isPushingJira: boolean;
   isJiraDone: boolean;
   jiraError?: string | null;
+  jiraUrl?: string | null;
+  jiraIssueKey?: string | null;
 }
 
 export function StandupResultCard({
@@ -21,9 +24,12 @@ export function StandupResultCard({
   isPushingNotion,
   isNotionDone,
   notionError,
+  notionUrl,
   isPushingJira,
   isJiraDone,
   jiraError,
+  jiraUrl,
+  jiraIssueKey,
 }: StandupResultCardProps) {
   const [copied, setCopied] = useState(false);
 
@@ -31,11 +37,6 @@ export function StandupResultCard({
     try {
       await navigator.clipboard.writeText(statusUpdate);
       setCopied(true);
-      confetti({
-        particleCount: 40,
-        spread: 60,
-        origin: { y: 0.8 },
-      });
       setTimeout(() => setCopied(false), 2500);
     } catch (e) {
       console.warn('Failed to copy to clipboard', e);
@@ -43,29 +44,29 @@ export function StandupResultCard({
   };
 
   return (
-    <div className="rounded-2xl bg-surface border border-border overflow-hidden shadow-sm transition-all">
+    <div className="rounded-xl bg-surface border border-border overflow-hidden shadow-xs transition-all">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface-elevated/40 border-b border-border">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-primary" />
+          <FileText className="w-4 h-4 text-primary" />
           <span className="text-[13px] font-semibold text-foreground">
-            Daily Standup & Proof of Work
+            Formatted Daily Standup
           </span>
         </div>
 
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground transition-all active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground transition-all active:scale-95 cursor-pointer"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-500" />
-              <span className="text-emerald-500">Copied!</span>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400">Copied</span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5 text-foreground-muted" />
-              <span>Copy Standup</span>
+              <span>Copy</span>
             </>
           )}
         </button>
@@ -81,7 +82,7 @@ export function StandupResultCard({
       {/* Action / Sync Bar */}
       <div className="px-4 py-3 bg-surface-elevated/20 border-t border-border flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-foreground-muted uppercase tracking-wider">
-          Sync to workspace:
+          Dispatch to workspace:
         </span>
 
         <div className="flex items-center gap-2">
@@ -89,12 +90,12 @@ export function StandupResultCard({
           <button
             onClick={onPushToNotion}
             disabled={isPushingNotion}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[12px] font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
-            title="Push status to Notion workspace"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
+            title="Push status to Notion database"
           >
             <FileText className="w-3.5 h-3.5 text-foreground-muted" />
             <span>
-              {isNotionDone ? 'Pushed ✓' : isPushingNotion ? 'Pushing…' : 'Notion'}
+              {isNotionDone ? 'Pushed to Notion ✓' : isPushingNotion ? 'Pushing…' : 'Notion'}
             </span>
           </button>
 
@@ -102,22 +103,70 @@ export function StandupResultCard({
           <button
             onClick={onPushToJira}
             disabled={isPushingJira}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[12px] font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
-            title="Create or update Jira issues"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
+            title="Create Jira task from this update"
           >
             <Briefcase className="w-3.5 h-3.5 text-foreground-muted" />
             <span>
-              {isJiraDone ? 'Pushed ✓' : isPushingJira ? 'Pushing…' : 'Jira'}
+              {isJiraDone
+                ? jiraIssueKey
+                  ? `Created ${jiraIssueKey} ✓`
+                  : 'Created in Jira ✓'
+                : isPushingJira
+                ? 'Creating…'
+                : 'Jira'}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Integration Error notifications if any */}
+      {/* Direct Links on Success */}
+      {(notionUrl || jiraUrl) && (
+        <div className="px-4 py-2.5 bg-emerald-500/10 border-t border-emerald-500/20 flex flex-wrap items-center gap-4 text-xs text-emerald-400">
+          {notionUrl && (
+            <a
+              href={notionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 font-medium hover:underline"
+            >
+              <span>Open Notion Page</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+          {jiraUrl && (
+            <a
+              href={jiraUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 font-medium hover:underline"
+            >
+              <span>Open {jiraIssueKey || 'Jira Issue'}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* Integration Error notifications with link to Settings */}
       {(notionError || jiraError) && (
-        <div className="px-4 py-2 bg-destructive/10 text-destructive text-xs border-t border-destructive/20">
-          {notionError && <p>Notion Error: {notionError}</p>}
-          {jiraError && <p>Jira Error: {jiraError}</p>}
+        <div className="px-4 py-2.5 bg-destructive/10 text-destructive text-xs border-t border-destructive/20 space-y-1">
+          {notionError && (
+            <p>
+              <strong>Notion:</strong> {notionError}{' '}
+              <Link to="/settings" className="underline font-semibold ml-1">
+                Configure in Settings →
+              </Link>
+            </p>
+          )}
+          {jiraError && (
+            <p>
+              <strong>Jira:</strong> {jiraError}{' '}
+              <Link to="/settings" className="underline font-semibold ml-1">
+                Configure in Settings →
+              </Link>
+            </p>
+          )}
         </div>
       )}
     </div>
