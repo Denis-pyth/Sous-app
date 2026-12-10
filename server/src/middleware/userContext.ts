@@ -35,11 +35,21 @@ export function isDatabaseConnectionError(err: unknown): boolean {
   );
 }
 
+export class UnauthorizedSessionError extends Error {
+  constructor(message = 'Authentication required to connect workspace integrations.') {
+    super(message);
+    this.name = 'UnauthorizedSessionError';
+  }
+}
+
 /**
  * Resolves the active user's UUID from Auth.js session, or falls back to
  * a deterministic local workspace user when running solo without OAuth.
  */
-export async function resolveActiveUserId(req: Request): Promise<string> {
+export async function resolveActiveUserId(
+  req: Request,
+  options?: { requireSessionInProd?: boolean }
+): Promise<string> {
   // 1. Check Auth.js session if OAuth providers are configured
   if (authConfig.providers.length > 0) {
     try {
@@ -49,7 +59,11 @@ export async function resolveActiveUserId(req: Request): Promise<string> {
         return sessionUserId;
       }
     } catch {
-      // Fall through to local owner in dev/guest mode
+      // Fall through below
+    }
+
+    if (options?.requireSessionInProd && process.env.NODE_ENV === 'production') {
+      throw new UnauthorizedSessionError();
     }
   }
 

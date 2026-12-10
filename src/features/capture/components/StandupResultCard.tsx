@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Check, FileText, Briefcase, ExternalLink, Pencil } from 'lucide-react';
+import { Copy, Check, FileText, Briefcase, ExternalLink, Pencil, Send } from 'lucide-react';
 
 interface StandupResultCardProps {
   statusUpdate: string;
   onStatusUpdateChange?: (next: string) => void;
+  onPushToSlack?: () => void;
   onPushToNotion: () => void;
   onPushToJira: () => void;
+  isPushingSlack?: boolean;
+  isSlackDone?: boolean;
+  slackError?: string | null;
   isPushingNotion: boolean;
   isNotionDone: boolean;
   notionError?: string | null;
@@ -21,8 +25,12 @@ interface StandupResultCardProps {
 export function StandupResultCard({
   statusUpdate,
   onStatusUpdateChange,
+  onPushToSlack,
   onPushToNotion,
   onPushToJira,
+  isPushingSlack,
+  isSlackDone,
+  slackError,
   isPushingNotion,
   isNotionDone,
   notionError,
@@ -113,7 +121,22 @@ export function StandupResultCard({
           Dispatch to workspace:
         </span>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Slack Button */}
+          {onPushToSlack && (
+            <button
+              onClick={onPushToSlack}
+              disabled={isPushingSlack}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
+              title="Post standup to Slack channel via Incoming Webhook"
+            >
+              <Send className="w-3.5 h-3.5 text-foreground-muted" />
+              <span>
+                {isSlackDone ? 'Posted to Slack ✓' : isPushingSlack ? 'Posting…' : 'Slack'}
+              </span>
+            </button>
+          )}
+
           {/* Notion Button */}
           <button
             onClick={onPushToNotion}
@@ -177,8 +200,16 @@ export function StandupResultCard({
       )}
 
       {/* Integration Error notifications with link to Settings */}
-      {(notionError || jiraError) && (
+      {(slackError || notionError || jiraError) && (
         <div className="px-4 py-2.5 bg-destructive/10 text-destructive text-xs border-t border-destructive/20 space-y-1">
+          {slackError && (
+            <p>
+              <strong>Slack:</strong> {slackError}{' '}
+              <Link to="/settings" className="underline font-semibold ml-1">
+                Configure in Settings →
+              </Link>
+            </p>
+          )}
           {notionError && (
             <p>
               <strong>Notion:</strong> {notionError}{' '}

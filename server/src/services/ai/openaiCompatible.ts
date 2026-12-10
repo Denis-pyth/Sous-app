@@ -4,9 +4,19 @@ import type {
   ReviewFormat,
   GenerateReviewResponse,
   WorkLogDTO,
+  StandupFormat,
 } from '../../contracts/index.js';
 
-const SYSTEM_PROMPT = `You are Sous, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
+const FORMAT_INSTRUCTIONS: Record<StandupFormat, string> = {
+  concise_slack:
+    'Format "statusUpdate" as a tight, scannable Slack standup with short bold headings (**Done**, **Next**, **Blockers**) and punchy one-line bullets.',
+  detailed_manager:
+    'Format "statusUpdate" as a structured manager/executive update with clear sections (**Summary**, **Key Accomplishments & Impact**, **Risks & Blockers**, **Planned Next Steps**).',
+  jira_comment:
+    'Format "statusUpdate" as a technical Jira/Linear ticket comment with **Progress**, **Technical Notes**, **Blockers**, and **Next Actions**.',
+};
+
+const SYSTEM_PROMPT = `You are Logit, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
 A tired worker has submitted their unstructured, end-of-day braindump.
 Your job is to transform this into:
 1. "statusUpdate": A crisp, professional daily standup formatted in clean Markdown (Accomplishments, Blockers, Next Steps) suitable for Slack, Teams, or Manager reports.
@@ -24,7 +34,7 @@ Return ONLY valid JSON with this exact schema:
   ]
 }`;
 
-const REVIEW_SYSTEM_PROMPT = `You are Sous, an executive engineering mentor and talent coach.
+const REVIEW_SYSTEM_PROMPT = `You are Logit, an executive engineering mentor and talent coach.
 You are given a chronological record of an engineer's daily accomplishments and proof-of-work journal entries.
 Synthesize this into a high-impact, career-advancing Performance Review and Brag Document.
 Focus on concrete business and technical value, system architecture, operational reliability, and initiative.
@@ -60,7 +70,10 @@ export class OpenAICompatibleProvider implements AIProvider {
     this.modelName = modelName;
   }
 
-  async processBraindump(rawText: string): Promise<StandupResult> {
+  async processBraindump(
+    rawText: string,
+    format: StandupFormat = 'concise_slack'
+  ): Promise<StandupResult> {
     if (!this.apiKey) {
       throw new Error(
         `API key is missing for ${this.name}. Set AI_API_KEY in server/.env.`
@@ -68,6 +81,7 @@ export class OpenAICompatibleProvider implements AIProvider {
     }
 
     const endpoint = `${this.baseUrl}/chat/completions`;
+    const formatGuide = FORMAT_INSTRUCTIONS[format] || FORMAT_INSTRUCTIONS.concise_slack;
 
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -80,7 +94,7 @@ export class OpenAICompatibleProvider implements AIProvider {
         temperature: 0.3,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: `${SYSTEM_PROMPT}\n\nSTYLE INSTRUCTION:\n${formatGuide}` },
           { role: 'user', content: rawText },
         ],
       }),

@@ -12,9 +12,21 @@ export interface ExtractedTodoItem {
   due_date?: string;
 }
 
+export type StandupFormat = 'concise_slack' | 'detailed_manager' | 'jira_comment';
+
 export interface CaptureRequest {
   rawText: string;
   saveToHistory?: boolean;
+  format?: StandupFormat;
+}
+
+export interface TranscribeAudioRequest {
+  audioBase64: string;
+  mimeType: string;
+}
+
+export interface TranscribeAudioResponse {
+  transcript: string;
 }
 
 export interface CaptureResponse {

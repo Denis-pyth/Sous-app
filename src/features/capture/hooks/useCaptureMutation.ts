@@ -1,11 +1,16 @@
 import { useMutation } from '@tanstack/react-query';
-import type { CaptureRequest, CaptureResponse } from '../../../../server/src/contracts/index';
+import type { CaptureRequest, CaptureResponse, StandupFormat } from '../../../types/contracts';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
+export interface CaptureMutationInput {
+  rawText: string;
+  format?: StandupFormat;
+}
+
 export function useCaptureMutation() {
-  return useMutation<CaptureResponse, Error, string>({
-    mutationFn: async (rawText: string) => {
+  return useMutation<CaptureResponse, Error, CaptureMutationInput>({
+    mutationFn: async ({ rawText, format = 'concise_slack' }: CaptureMutationInput) => {
       const trimmed = rawText.trim();
       if (!trimmed) {
         throw new Error('Please enter your work notes before processing.');
@@ -14,6 +19,7 @@ export function useCaptureMutation() {
       const payload: CaptureRequest = {
         rawText: trimmed,
         saveToHistory: true,
+        format,
       };
 
       const response = await fetch(`${API_BASE_URL}/api/capture`, {
@@ -22,7 +28,7 @@ export function useCaptureMutation() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
-      }).catch((netErr) => {
+      }).catch(() => {
         throw new Error(
           `Cannot connect to backend server at ${API_BASE_URL}. Ensure the server is running (npm run dev in server/).`
         );

@@ -8,7 +8,17 @@ import type {
   ReviewFormat,
   GenerateReviewResponse,
   WorkLogDTO,
+  StandupFormat,
 } from '../../contracts/index.js';
+
+const FORMAT_INSTRUCTIONS: Record<StandupFormat, string> = {
+  concise_slack:
+    'Format "statusUpdate" as a tight, scannable Slack standup with short bold headings (**Done**, **Next**, **Blockers**) and punchy one-line bullets. No fluff.',
+  detailed_manager:
+    'Format "statusUpdate" as a structured manager/executive update with clear sections (**Summary**, **Key Accomplishments & Impact**, **Risks & Blockers**, **Planned Next Steps**) highlighting outcomes and context.',
+  jira_comment:
+    'Format "statusUpdate" as a technical Jira/Linear ticket comment with **Progress**, **Technical Notes**, **Blockers**, and **Next Actions** in crisp engineering prose.',
+};
 
 const SYSTEM_PROMPT = `You are Logit, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
 A tired worker has submitted their unstructured, end-of-day braindump.
@@ -110,7 +120,10 @@ export class GeminiProvider implements AIProvider {
     this.modelName = modelName;
   }
 
-  async processBraindump(rawText: string): Promise<StandupResult> {
+  async processBraindump(
+    rawText: string,
+    format: StandupFormat = 'concise_slack'
+  ): Promise<StandupResult> {
     if (!this.apiKey) {
       throw new Error(
         'Gemini API key is missing. Set GEMINI_API_KEY or AI_API_KEY in your server/.env file.'
@@ -127,7 +140,8 @@ export class GeminiProvider implements AIProvider {
       },
     });
 
-    const prompt = `${SYSTEM_PROMPT}\n\nUSER BRAINDUMP:\n"""\n${rawText}\n"""`;
+    const formatGuide = FORMAT_INSTRUCTIONS[format] || FORMAT_INSTRUCTIONS.concise_slack;
+    const prompt = `${SYSTEM_PROMPT}\n\nSTYLE INSTRUCTION:\n${formatGuide}\n\nUSER BRAINDUMP:\n"""\n${rawText}\n"""`;
     const result = await model.generateContent(prompt);
     const textResponse = result.response.text();
 
@@ -146,6 +160,40 @@ export class GeminiProvider implements AIProvider {
     } catch (parseErr) {
       throw new Error(`Failed to parse Gemini response as JSON: ${(parseErr as Error).message}`);
     }
+  }
+
+  async transcribeAudio(audioBase64: string, mimeType: string): Promise<string> {
+    if (!this.apiKey) {
+      throw new Error(
+        'Gemini API key is missing. Set GEMINI_API_KEY or AI_API_KEY in your server/.env file.'
+      );
+    }
+
+    const genAI = new GoogleGenerativeAI(this.apiKey);
+    const model = genAI.getGenerativeModel({
+      model: this.modelName,
+      generationConfig: {
+        temperature: 0.1,
+      },
+    });
+
+    const result = await model.generateContent([
+      {
+        text: 'Transcribe this spoken work update accurately into clean, punctuated text. Preserve technical terms, ticket keys, numbers, and names. Remove filler words like "um" or "uh". Return ONLY the plain transcript text with no preamble or commentary.',
+      },
+      {
+        inlineData: {
+          mimeType: mimeType || 'audio/webm',
+          data: audioBase64,
+        },
+      },
+    ]);
+
+    const transcript = result.response.text()?.trim() || '';
+    if (!transcript) {
+      throw new Error('Could not detect any speech in the recording. Please try again.');
+    }
+    return transcript;
   }
 
   async generateReview(

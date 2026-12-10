@@ -3,6 +3,7 @@ import type {
   ReviewFormat,
   GenerateReviewResponse,
   WorkLogDTO,
+  StandupFormat,
 } from '../../contracts/index.js';
 
 export interface StandupResult {
@@ -17,7 +18,8 @@ export interface StandupResult {
 
 export interface AIProvider {
   name: string;
-  processBraindump(rawText: string): Promise<StandupResult>;
+  processBraindump(rawText: string, format?: StandupFormat): Promise<StandupResult>;
+  transcribeAudio?(audioBase64: string, mimeType: string): Promise<string>;
   generateReview(
     logs: Partial<WorkLogDTO>[],
     timeframe: ReviewTimeframe,

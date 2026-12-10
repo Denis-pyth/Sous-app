@@ -11,6 +11,9 @@ import { StandupResultCard } from '../features/capture/components/StandupResultC
 import { ExtractedTodoList } from '../features/capture/components/ExtractedTodoList';
 import { SignInModal } from '../components/SignInModal';
 import type { CaptureResult, TodoItem } from '../features/capture/types';
+import type { StandupFormat } from '../types/contracts';
+
+const FORMAT_STORAGE_KEY = 'logit_standup_format';
 
 export function Capture() {
   const { user } = useAuth();
@@ -30,14 +33,36 @@ export function Capture() {
   } = useAutosaveDraft('sous_work_capture_draft');
 
   const [result, setResult] = useState<CaptureResult | null>(null);
+  const [standupFormat, setStandupFormat] = useState<StandupFormat>(() => {
+    try {
+      const saved = localStorage.getItem(FORMAT_STORAGE_KEY) as StandupFormat | null;
+      if (saved === 'concise_slack' || saved === 'detailed_manager' || saved === 'jira_comment') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'concise_slack';
+  });
+
+  const handleFormatChange = (fmt: StandupFormat) => {
+    setStandupFormat(fmt);
+    try {
+      localStorage.setItem(FORMAT_STORAGE_KEY, fmt);
+    } catch {
+      // ignore
+    }
+  };
 
   const captureMutation = useCaptureMutation();
   const {
     notionStatus,
     jiraStatus,
+    slackStatus,
     remindersStatus,
     pushToNotion,
     pushToJira,
+    pushToSlack,
     addTodosToReminders,
   } = useIntegrationDispatch();
 
@@ -46,7 +71,7 @@ export function Capture() {
   const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
 
   const handleProcess = () => {
-    captureMutation.mutate(rawText, {
+    captureMutation.mutate({ rawText, format: standupFormat }, {
       onSuccess: (data) => {
         setResult(data);
         // Automatically preserve in Work Journal
@@ -104,6 +129,8 @@ export function Capture() {
         <BraindumpEditor
           value={rawText}
           onChange={setRawText}
+          format={standupFormat}
+          onFormatChange={handleFormatChange}
           onProcess={handleProcess}
           onClear={handleClear}
           isProcessing={captureMutation.isPending}
@@ -139,8 +166,12 @@ export function Capture() {
             <StandupResultCard
               statusUpdate={result.statusUpdate}
               onStatusUpdateChange={handleStatusUpdateChange}
+              onPushToSlack={() => pushToSlack('Daily Standup', result.statusUpdate)}
               onPushToNotion={() => pushToNotion('Daily Work Log', result.statusUpdate)}
               onPushToJira={() => pushToJira('Daily Work Log', result.statusUpdate)}
+              isPushingSlack={slackStatus.loading}
+              isSlackDone={slackStatus.done}
+              slackError={slackStatus.error}
               isPushingNotion={notionStatus.loading}
               isNotionDone={notionStatus.done}
               notionError={notionStatus.error}

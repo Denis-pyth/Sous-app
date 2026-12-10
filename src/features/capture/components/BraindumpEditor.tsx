@@ -1,9 +1,13 @@
-import React from 'react';
-import { ArrowRight, Loader2, CheckCircle2, RotateCcw, AlertCircle } from 'lucide-react';
+import React, { useCallback } from 'react';
+import { ArrowRight, Loader2, CheckCircle2, RotateCcw, AlertCircle, Mic, Square } from 'lucide-react';
+import { useVoiceDictation } from '../hooks/useVoiceDictation';
+import type { StandupFormat } from '../../../types/contracts';
 
 interface BraindumpEditorProps {
   value: string;
   onChange: (val: string) => void;
+  format: StandupFormat;
+  onFormatChange: (fmt: StandupFormat) => void;
   onProcess: () => void;
   onClear: () => void;
   isProcessing: boolean;
@@ -12,6 +16,12 @@ interface BraindumpEditorProps {
   onDismissRestored: () => void;
   error?: string | null;
 }
+
+const FORMAT_PRESETS: { id: StandupFormat; label: string }[] = [
+  { id: 'concise_slack', label: 'Concise Slack' },
+  { id: 'detailed_manager', label: 'Detailed Manager' },
+  { id: 'jira_comment', label: 'Jira Comment' },
+];
 
 const QUICK_STARTERS = [
   'Resolved supplier logistics delay & cleared freight',
@@ -23,6 +33,8 @@ const QUICK_STARTERS = [
 export function BraindumpEditor({
   value,
   onChange,
+  format,
+  onFormatChange,
   onProcess,
   onClear,
   isProcessing,
@@ -31,6 +43,26 @@ export function BraindumpEditor({
   onDismissRestored,
   error,
 }: BraindumpEditorProps) {
+  const handleVoiceTranscript = useCallback(
+    (transcript: string) => {
+      if (!value.trim()) {
+        onChange(transcript);
+      } else {
+        onChange(`${value.trimEnd()}\n${transcript}`);
+      }
+    },
+    [value, onChange]
+  );
+
+  const {
+    isSupported: isVoiceSupported,
+    voiceState,
+    elapsedSeconds,
+    voiceError,
+    toggleRecording,
+  } = useVoiceDictation(handleVoiceTranscript);
+
+  const formattedTimer = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, '0')}`;
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -100,6 +132,42 @@ export function BraindumpEditor({
           </div>
 
           <div className="flex items-center gap-2">
+            {isVoiceSupported && (
+              <button
+                type="button"
+                onClick={toggleRecording}
+                disabled={isProcessing || voiceState === 'transcribing'}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-all cursor-pointer disabled:opacity-40 ${
+                  voiceState === 'recording'
+                    ? 'bg-destructive/15 border-destructive/40 text-destructive animate-pulse'
+                    : voiceState === 'transcribing'
+                    ? 'bg-primary/10 border-primary/30 text-primary'
+                    : 'bg-surface-elevated border-border text-foreground-muted hover:text-foreground'
+                }`}
+                title={
+                  voiceState === 'recording'
+                    ? 'Stop voice recording and transcribe with Gemini'
+                    : 'Record a voice braindump'
+                }
+              >
+                {voiceState === 'recording' ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span className="font-mono">Stop {formattedTimer}</span>
+                  </>
+                ) : voiceState === 'transcribing' ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Transcribing…</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3 h-3" />
+                    <span>Voice</span>
+                  </>
+                )}
+              </button>
+            )}
             {value.trim() && (
               <button
                 type="button"
@@ -140,11 +208,35 @@ export function BraindumpEditor({
         </div>
       )}
 
+      {/* Standup Format Preset Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <span className="text-[11px] font-medium text-foreground-muted uppercase tracking-wider">
+          Output Format:
+        </span>
+        <div className="inline-flex items-center p-0.5 rounded-lg bg-surface border border-border">
+          {FORMAT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => onFormatChange(preset.id)}
+              disabled={isProcessing}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                format === preset.id
+                  ? 'bg-surface-elevated text-primary font-semibold border border-primary/20'
+                  : 'text-foreground-muted hover:text-foreground'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Error Banner */}
-      {error && (
+      {(error || voiceError) && (
         <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+          <span>{error || voiceError}</span>
         </div>
       )}
 

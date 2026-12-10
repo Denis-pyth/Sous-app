@@ -77,26 +77,37 @@ Sous-app/
 
 ---
 
-## Live Roadmap & Sprint Tracker (ALWAYS KEEP UPDATED)
+## AI Agent Collaboration Rules (MANDATORY)
 
-> **Rule for AI Agents:** Update this section at the end of every sprint or phase so roadmap status is never lost across sessions.
+1. **Act as a Senior Engineer & Product Designer — Never a Yes-Man:**
+   - Do **not** blindly agree with every request or rubber-stamp shortcuts.
+   - Actively challenge scope creep, premature scaling (e.g., building billion-user multi-tenant OAuth/infra before validating the core personal daily loop), inconsistent UX patterns, and security gaps (such as storing OAuth tokens unencrypted).
+   - Explain trade-offs clearly (speed to personal daily use vs. public SaaS readiness) and recommend the sharpest product decision.
+2. **Stay Anchored to the Core Product Loop & Phase Plan:**
+   - Core loop: **Raw Braindump (Text or Voice) → Crisp Standup → Permanent Proof-of-Work Journal + Reminders → 3–6 Month Performance Dossier → Workspace Dispatch**.
+   - Read `docs/conversation/session-history.md` and this file before proposing new work. Never invent parallel sprint numbering that contradicts the Phase 1–4 roadmap.
+3. **Update the Live Roadmap Below** at the end of every phase or significant change so status is never lost across sessions.
+
+---
+
+## Live Roadmap (Phases 1–5 — ALWAYS KEEP UPDATED)
 
 ### Completed
-- [x] **Phase 1 — Core Capture & Proof-of-Work Journal:** Local-first autosave (`useAutosaveDraft`), AI standup extraction, chronological timeline with search/metrics, and 1-click Performance Dossier (`BragDocumentModal`).
-- [x] **Phase 2 — Interactive Reminders & Auto Roll-In:** Task queue with Today/Tomorrow/Scheduled/Completed filters, edit modal, and automatic roll-in of completed tasks into today's Work Journal.
-- [x] **Phase 3 — Notion & Jira Cloud Dispatchers:** Live REST dispatchers (`server/src/services/integrations/`) + Settings UI configuration.
-- [x] **Sprint 1 — Real Backend Persistence & Personal Daily-Driver Readiness:**
-  - PostgreSQL CRUD API routes (`/api/work-logs`, `/api/reminders`) via Drizzle ORM with graceful offline/local-first fallback.
-  - Unified frontend `useAuth` onto Auth.js (`/api/auth/session`) and removed dead Supabase calls from `Reminders.tsx` and `useAuth.ts`.
-  - Upgraded Gemini default to `gemini-2.5-flash` with strict `responseSchema` structured JSON output; removed dead duplicate `server/src/services/gemini.ts`.
-  - Removed forced fake demo seed data (clean empty states with optional "Load Sample Evidence").
-  - Added inline editing for generated standups (`StandupResultCard`) and saved journal entries (`WorkLogCard`).
-  - Added 1-click `.md` / `.json` Export and `.json` Import backup on the Work Journal page.
+- [x] **Foundation:** Local-first autosave (`useAutosaveDraft`), TanStack Query, responsive shell, guest-first access, Express + Drizzle ORM PostgreSQL schema, switchable AI Strategy Pattern, Auth.js middleware.
+- [x] **Phase 1 — Work Evidence Journal & Brag Document Generator:** Chronological Proof-of-Work timeline (`Home.tsx`, `JournalTimeline`, `WorkLogCard`), date grouping, keyword search, inline editing, `.md`/`.json` export/import, and 1–6 month Performance Dossier (`BragDocumentModal`).
+- [x] **Phase 2 — Interactive Reminders & Auto Roll-In:** Task queue (`Reminders.tsx`) with Today/Tomorrow/Scheduled/Completed filters, edit modal, and automatic roll-in of completed tasks into today's Work Journal.
+- [x] **Phase 3 — Live Workspace Integrations & Real DB Persistence:**
+  - PostgreSQL CRUD API routes (`/api/work-logs`, `/api/reminders`) with graceful offline/local-first fallback.
+  - Unified frontend `useAuth` onto Auth.js (`/api/auth/session`); removed dead Supabase calls and forced fake demo seeds.
+  - Live Notion & Jira Cloud REST dispatchers (`server/src/services/integrations/`).
+  - Multi-tenant Slack OAuth (`server/src/routes/slackOAuth.ts` + `chat.postMessage` + channel picker in Settings, with optional manual webhook fallback).
+  - **Token Security Hardening:** AES-256-GCM at-rest encryption (`server/src/utils/tokenCrypto.ts`) for `integration_connections.accessToken` / `refreshToken`, length-safe HMAC OAuth state verification, and production session enforcement on OAuth connect.
+- [x] **Phase 4 — Audio & Voice Note Braindump:**
+  - `useVoiceDictation` (`MediaRecorder` → `POST /api/capture/transcribe` via Gemini 2.5 Flash multimodal audio, with automatic Web Speech API fallback) + standup format presets.
+  - *Remaining polish on Phase 4:* Enforce 60s recording cap/indicator and optional 1-click "Record → Auto-Compile Standup" flow.
 
-### Next Up
-- [ ] **Sprint 2 — Killer Standup UX (Phase 4):**
-  - Hands-free voice note braindump (mic dictation / audio transcription into Capture editor).
-  - 1-click Slack incoming webhook dispatcher + standup format presets (*Concise Slack*, *Detailed Manager*, *Jira Comment*).
-- [ ] **Sprint 3 — Ship & Deploy:**
-  - Finish remaining Sous → Logit branding cleanup (`package.json`, prompts, `BragDocumentModal`).
-  - Production deployment configs (Vercel/Netlify frontend + Render/Railway backend + managed Postgres) and smoke tests.
+### Next Up — Phase 5: Multi-Tenant Notion & Jira OAuth + Live Verification & Ship
+- [ ] **Multi-Tenant Notion OAuth (Public Integration):** `GET /api/integrations/notion/connect` + `/callback`, encrypted per-user token storage in `integration_connections`, database picker (`POST /v1/search`), and 1-click "Connect Notion" in Settings (keeping manual token under Advanced).
+- [ ] **Multi-Tenant Jira Cloud (Atlassian 3LO) OAuth:** `GET /api/integrations/jira/connect` + `/callback` with refresh token rotation (`offline_access`), accessible-resources site/project picker, and 1-click "Connect Jira" in Settings (keeping manual API token under Advanced).
+- [ ] **Phase 4 Voice Polish:** 60-second recording cap/progress indicator + optional 1-click "Voice → Auto-Compile Standup".
+- [ ] **Live E2E Dogfooding & Production Deployment:** Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`) and Gemini API key; finish remaining Sous → Logit branding cleanup (`package.json`, `BragDocumentModal`, `AuthGate`); deploy to production (Vercel + Render/Railway + managed Postgres).

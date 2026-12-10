@@ -40,6 +40,12 @@ export function useIntegrationDispatch() {
     issueKey: null,
   });
 
+  const [slackStatus, setSlackStatus] = useState<DispatchStatus>({
+    loading: false,
+    done: false,
+    error: null,
+  });
+
   const [remindersStatus, setRemindersStatus] = useState<{
     loading: boolean;
     done: boolean;
@@ -115,6 +121,36 @@ export function useIntegrationDispatch() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Jira push failed';
       setJiraStatus({ loading: false, done: false, error: msg, url: null, issueKey: null });
+    }
+  };
+
+  const pushToSlack = async (title: string, content: string) => {
+    setSlackStatus({ loading: true, done: false, error: null });
+    try {
+      const cfg = getStoredConfig();
+      const response = await fetch(`${API_BASE_URL}/api/integrations/slack/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          title: `${title} — ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
+          content,
+          webhookUrl: cfg.slackWebhookUrl || undefined,
+        }),
+      }).catch(() => {
+        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+      });
+
+      const data = await response.json();
+      if (!response.ok || data.error) {
+        throw new Error(data.error || `Slack push failed with status ${response.status}`);
+      }
+
+      setSlackStatus({ loading: false, done: true, error: null });
+      setTimeout(() => setSlackStatus((s) => ({ ...s, done: false })), 8000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Slack push failed';
+      setSlackStatus({ loading: false, done: false, error: msg });
     }
   };
 
@@ -195,9 +231,11 @@ export function useIntegrationDispatch() {
   return {
     notionStatus,
     jiraStatus,
+    slackStatus,
     remindersStatus,
     pushToNotion,
     pushToJira,
+    pushToSlack,
     addTodosToReminders,
   };
 }

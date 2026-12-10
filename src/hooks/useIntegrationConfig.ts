@@ -10,6 +10,22 @@ export interface IntegrationConfig {
   jiraEmail: string;
   jiraApiToken: string;
   jiraProjectKey: string;
+  slackWebhookUrl: string;
+}
+
+export interface SlackConnectionInfo {
+  oauthConfigured: boolean;
+  connected: boolean;
+  teamName: string | null;
+  channelId: string | null;
+  channelName: string | null;
+  dbOffline?: boolean;
+}
+
+export interface SlackChannelOption {
+  id: string;
+  name: string;
+  isPrivate: boolean;
 }
 
 const DEFAULT_CONFIG: IntegrationConfig = {
@@ -19,6 +35,7 @@ const DEFAULT_CONFIG: IntegrationConfig = {
   jiraEmail: '',
   jiraApiToken: '',
   jiraProjectKey: '',
+  slackWebhookUrl: '',
 };
 
 export function useIntegrationConfig() {
@@ -37,21 +54,49 @@ export function useIntegrationConfig() {
   const [serverStatus, setServerStatus] = useState<{
     notionConfigured: boolean;
     jiraConfigured: boolean;
+    slackConfigured: boolean;
+    slackOAuthConfigured: boolean;
   }>({
     notionConfigured: false,
     jiraConfigured: false,
+    slackConfigured: false,
+    slackOAuthConfigured: false,
   });
+
+  const [slackConnection, setSlackConnection] = useState<SlackConnectionInfo>({
+    oauthConfigured: false,
+    connected: false,
+    teamName: null,
+    channelId: null,
+    channelName: null,
+  });
+
+  const refreshSlackConnection = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/integrations/slack/connection`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as SlackConnectionInfo;
+        setSlackConnection(data);
+      }
+    } catch {
+      // server offline
+    }
+  }, []);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/integrations/status`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data) setServerStatus(data);
+        if (data) setServerStatus((prev) => ({ ...prev, ...data }));
       })
       .catch(() => {
         // server offline, rely on local config
       });
-  }, []);
+
+    refreshSlackConnection();
+  }, [refreshSlackConnection]);
 
   const saveConfig = useCallback((updates: Partial<IntegrationConfig>) => {
     setConfig((prev) => {
@@ -63,6 +108,48 @@ export function useIntegrationConfig() {
       }
       return next;
     });
+  }, []);
+
+  const fetchSlackChannels = useCallback(async (): Promise<SlackChannelOption[]> => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/slack/channels`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { channels?: SlackChannelOption[] };
+    return Array.isArray(data.channels) ? data.channels : [];
+  }, []);
+
+  const selectSlackChannel = useCallback(async (channelId: string, channelName: string) => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/slack/channel`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ channelId, channelName }),
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setSlackConnection((prev) => ({ ...prev, ...updated }));
+    }
+  }, []);
+
+  const disconnectSlack = useCallback(async () => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/slack/disconnect`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setSlackConnection((prev) => ({
+        ...prev,
+        connected: false,
+        teamName: null,
+        channelId: null,
+        channelName: null,
+      }));
+    }
+  }, []);
+
+  const startSlackOAuth = useCallback(() => {
+    window.location.href = `${API_BASE_URL}/api/integrations/slack/connect`;
   }, []);
 
   const isNotionReady =
@@ -77,11 +164,23 @@ export function useIntegrationConfig() {
         config.jiraProjectKey.trim()
     ) || serverStatus.jiraConfigured;
 
+  const isSlackReady =
+    slackConnection.connected ||
+    Boolean(config.slackWebhookUrl.trim()) ||
+    serverStatus.slackConfigured;
+
   return {
     config,
     saveConfig,
     serverStatus,
+    slackConnection,
+    refreshSlackConnection,
+    fetchSlackChannels,
+    selectSlackChannel,
+    disconnectSlack,
+    startSlackOAuth,
     isNotionReady,
     isJiraReady,
+    isSlackReady,
   };
 }

@@ -65,8 +65,8 @@ npm run dev              # Starts Vite on http://localhost:5173
 - [x] Switchable multi-model AI backend (`gemini-2.5-flash`, Groq, DeepSeek, OpenAI)
 - [x] Phase 2: Interactive Reminders & automatic roll-in to daily evidence
 - [x] Phase 3: 1-Click push to Jira & Notion + PostgreSQL CRUD sync
-- [ ] Phase 4: Hands-free voice note braindump & Slack webhook standup push
-- [ ] Phase 5: Production deployment & multi-device sync polish
+- [x] Phase 4: Hands-free voice note braindump (Gemini 2.5 Flash audio transcription), standup format presets & multi-tenant Slack OAuth + channel picker
+- [ ] Phase 5: Production deployment, final branding polish & multi-tenant Notion/Jira OAuth
 
 ---
 
