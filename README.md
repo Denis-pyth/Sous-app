@@ -60,12 +60,13 @@ npm run dev              # Starts Vite on http://localhost:5173
 
 - [x] Local-first draft recovery and offline resilience
 - [x] Universal Daily Work Log for builders and working professionals
-- [x] Proof-of-Work Journal timeline with date grouping & search
+- [x] Proof-of-Work Journal timeline with date grouping, inline editing, search & JSON/Markdown export
 - [x] 1-Click Performance Dossier generator (1, 3, 6-month reviews)
-- [x] Switchable multi-model AI backend (Gemini, Groq, DeepSeek, OpenAI)
-- [ ] Phase 2: Interactive Reminders & automatic roll-in to daily evidence
-- [ ] Phase 3: 1-Click push to Jira & Notion
-- [ ] Phase 4: Hands-free voice note braindump
+- [x] Switchable multi-model AI backend (`gemini-2.5-flash`, Groq, DeepSeek, OpenAI)
+- [x] Phase 2: Interactive Reminders & automatic roll-in to daily evidence
+- [x] Phase 3: 1-Click push to Jira & Notion + PostgreSQL CRUD sync
+- [ ] Phase 4: Hands-free voice note braindump & Slack webhook standup push
+- [ ] Phase 5: Production deployment & multi-device sync polish
 
 ---
 

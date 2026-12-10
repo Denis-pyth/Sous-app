@@ -132,12 +132,15 @@ export function useIntegrationDispatch() {
         id: `rem-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
         user_id: 'guest',
         title: todo.title,
+        notes: null,
         type: 'standard',
+        meal_type: null,
         due_date: todo.due_date || todayDate,
         due_time: null,
         is_important: false,
         is_completed: false,
         completed_at: null,
+        source: 'work_capture',
         created_at: nowIso,
         updated_at: nowIso,
       }));
@@ -146,6 +149,40 @@ export function useIntegrationDispatch() {
         REMINDERS_STORAGE_KEY,
         JSON.stringify([...newReminders, ...existing])
       );
+
+      // Background sync batch to PostgreSQL if available
+      fetch(`${API_BASE_URL}/api/reminders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          items: todos.map((t) => ({
+            title: t.title,
+            dueDate: t.due_date || todayDate,
+            source: 'work_capture',
+          })),
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!Array.isArray(data.reminders)) return;
+          const savedByTitle = new Map<string, any>();
+          for (const r of data.reminders) savedByTitle.set(r.title, r);
+          const currentRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
+          const current: Reminder[] = currentRaw ? JSON.parse(currentRaw) : [];
+          const reconciled = current.map((item) => {
+            const match = savedByTitle.get(item.title);
+            if (match && item.id.startsWith('rem-')) {
+              return { ...item, id: match.id, user_id: match.userId };
+            }
+            return item;
+          });
+          localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reconciled));
+        })
+        .catch(() => {
+          // offline resilient
+        });
 
       setRemindersStatus({ loading: false, done: true, error: null });
       setTimeout(() => setRemindersStatus((s) => ({ ...s, done: false })), 3000);

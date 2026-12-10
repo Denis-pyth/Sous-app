@@ -41,24 +41,33 @@ export function Capture() {
     addTodosToReminders,
   } = useIntegrationDispatch();
 
-  const { addLog } = useWorkJournal();
+  const { addLog, updateLog } = useWorkJournal();
   const [justLogged, setJustLogged] = useState(false);
+  const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
 
   const handleProcess = () => {
     captureMutation.mutate(rawText, {
       onSuccess: (data) => {
         setResult(data);
         // Automatically preserve in Work Journal
-        addLog({
+        const saved = addLog({
           rawText,
           statusUpdate: data.statusUpdate,
           accomplishments: data.accomplishments || [],
           blockers: data.blockers || [],
           nextSteps: data.todos || [],
         });
+        setLastLoggedId(saved.id);
         setJustLogged(true);
       },
     });
+  };
+
+  const handleStatusUpdateChange = (nextStatus: string) => {
+    setResult((prev) => (prev ? { ...prev, statusUpdate: nextStatus } : prev));
+    if (lastLoggedId) {
+      updateLog(lastLoggedId, { statusUpdate: nextStatus });
+    }
   };
 
   const handleClear = () => {
@@ -86,7 +95,7 @@ export function Capture() {
           Daily Work Log
         </h1>
         <p className="text-[14px] text-foreground-muted">
-          Log what you accomplished, handled, or tackled today. Sous turns your raw notes into a crisp daily update and permanent proof of work.
+          Log what you accomplished, handled, or tackled today. Logit turns your raw notes into a crisp daily update and permanent proof of work.
         </p>
       </header>
 
@@ -129,6 +138,7 @@ export function Capture() {
             {/* Formatted Standup Card */}
             <StandupResultCard
               statusUpdate={result.statusUpdate}
+              onStatusUpdateChange={handleStatusUpdateChange}
               onPushToNotion={() => pushToNotion('Daily Work Log', result.statusUpdate)}
               onPushToJira={() => pushToJira('Daily Work Log', result.statusUpdate)}
               isPushingNotion={notionStatus.loading}

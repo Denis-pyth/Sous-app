@@ -5,6 +5,8 @@ import { getAIProvider } from './services/ai/index.js';
 import { pushToNotion } from './services/integrations/notion.js';
 import { pushToJira } from './services/integrations/jira.js';
 import { createAuthMiddleware } from './auth.js';
+import workLogsRouter from './routes/workLogs.js';
+import remindersRouter from './routes/reminders.js';
 import type { CaptureRequest, CaptureResponse } from './contracts/index.js';
 
 dotenv.config();
@@ -12,8 +14,15 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+const allowedOrigins = (
+  process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
+)
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+  origin: allowedOrigins,
   credentials: true,
 }));
 
@@ -27,10 +36,15 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     activeProvider: process.env.AI_PROVIDER || 'gemini',
-    activeModel: process.env.AI_MODEL || 'gemini-1.5-flash',
+    activeModel: process.env.AI_MODEL || 'gemini-2.5-flash',
+    dbConfigured: Boolean(process.env.DATABASE_URL),
     timestamp: new Date().toISOString(),
   });
 });
+
+// Persistent CRUD routes (PostgreSQL via Drizzle, graceful 503 when DB is offline)
+app.use('/api/work-logs', workLogsRouter);
+app.use('/api/reminders', remindersRouter);
 
 // Work Capture & Standup Transformation
 app.post('/api/capture', async (req, res) => {

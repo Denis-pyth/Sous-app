@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Check, FileText, Briefcase, ExternalLink } from 'lucide-react';
+import { Copy, Check, FileText, Briefcase, ExternalLink, Pencil } from 'lucide-react';
 
 interface StandupResultCardProps {
   statusUpdate: string;
+  onStatusUpdateChange?: (next: string) => void;
   onPushToNotion: () => void;
   onPushToJira: () => void;
   isPushingNotion: boolean;
@@ -19,6 +20,7 @@ interface StandupResultCardProps {
 
 export function StandupResultCard({
   statusUpdate,
+  onStatusUpdateChange,
   onPushToNotion,
   onPushToJira,
   isPushingNotion,
@@ -32,6 +34,7 @@ export function StandupResultCard({
   jiraIssueKey,
 }: StandupResultCardProps) {
   const [copied, setCopied] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
   const handleCopy = async () => {
     try {
@@ -54,29 +57,54 @@ export function StandupResultCard({
           </span>
         </div>
 
-        <button
-          onClick={handleCopy}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground transition-all active:scale-95 cursor-pointer"
-        >
-          {copied ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5 text-foreground-muted" />
-              <span>Copy</span>
-            </>
+        <div className="flex items-center gap-1.5">
+          {onStatusUpdateChange && (
+            <button
+              onClick={() => setIsEditing((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
+                isEditing
+                  ? 'bg-primary/15 border-primary/40 text-primary'
+                  : 'bg-surface border-border hover:bg-surface-elevated text-foreground-muted hover:text-foreground'
+              }`}
+              title={isEditing ? 'Finish editing standup' : 'Edit standup before copying'}
+            >
+              <Pencil className="w-3 h-3" />
+              <span>{isEditing ? 'Done' : 'Edit'}</span>
+            </button>
           )}
-        </button>
+          <button
+            onClick={handleCopy}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground transition-all active:scale-95 cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-emerald-400">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 text-foreground-muted" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Content Body */}
       <div className="p-4">
-        <div className="text-[14px] leading-relaxed text-foreground whitespace-pre-wrap font-sans selection:bg-primary/20">
-          {statusUpdate}
-        </div>
+        {isEditing && onStatusUpdateChange ? (
+          <textarea
+            value={statusUpdate}
+            onChange={(e) => onStatusUpdateChange(e.target.value)}
+            rows={10}
+            className="w-full rounded-lg bg-background border border-border p-3 text-[13px] font-mono leading-relaxed text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary resize-y"
+          />
+        ) : (
+          <div className="text-[14px] leading-relaxed text-foreground whitespace-pre-wrap font-sans selection:bg-primary/20">
+            {statusUpdate}
+          </div>
+        )}
       </div>
 
       {/* Action / Sync Bar */}

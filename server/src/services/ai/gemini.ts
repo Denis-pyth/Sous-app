@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI, SchemaType, type ResponseSchema } from '@google/generative-ai';
 import type {
   AIProvider,
   StandupResult,
@@ -10,7 +10,7 @@ import type {
   WorkLogDTO,
 } from '../../contracts/index.js';
 
-const SYSTEM_PROMPT = `You are Sous, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
+const SYSTEM_PROMPT = `You are Logit, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
 A tired worker has submitted their unstructured, end-of-day braindump.
 Your job is to transform this into:
 1. "statusUpdate": A crisp, professional daily standup formatted in clean Markdown (Accomplishments, Blockers, Next Steps) suitable for Slack, Teams, or Manager reports.
@@ -28,7 +28,7 @@ Return ONLY valid JSON with this exact schema:
   ]
 }`;
 
-const REVIEW_SYSTEM_PROMPT = `You are Sous, an executive engineering mentor and talent coach.
+const REVIEW_SYSTEM_PROMPT = `You are Logit, an executive engineering mentor and talent coach.
 You are given a chronological record of an engineer's daily accomplishments and proof-of-work journal entries.
 Synthesize this into a high-impact, career-advancing Performance Review and Brag Document.
 Focus on concrete business and technical value, system architecture, operational reliability, and initiative.
@@ -46,12 +46,66 @@ Return ONLY valid JSON with this exact schema:
   "fullMarkdown": string
 }`;
 
+const CAPTURE_RESPONSE_SCHEMA: ResponseSchema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    statusUpdate: { type: SchemaType.STRING },
+    accomplishments: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+    },
+    blockers: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+    },
+    todos: {
+      type: SchemaType.ARRAY,
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          title: { type: SchemaType.STRING },
+          due_date: { type: SchemaType.STRING },
+        },
+        required: ['title'],
+      },
+    },
+  },
+  required: ['statusUpdate', 'accomplishments', 'blockers', 'todos'],
+};
+
+const REVIEW_RESPONSE_SCHEMA: ResponseSchema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    executiveSummary: { type: SchemaType.STRING },
+    impactBreakdown: {
+      type: SchemaType.ARRAY,
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          category: { type: SchemaType.STRING },
+          highlights: {
+            type: SchemaType.ARRAY,
+            items: { type: SchemaType.STRING },
+          },
+        },
+        required: ['category', 'highlights'],
+      },
+    },
+    skillsDemonstrated: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+    },
+    fullMarkdown: { type: SchemaType.STRING },
+  },
+  required: ['executiveSummary', 'impactBreakdown', 'skillsDemonstrated', 'fullMarkdown'],
+};
+
 export class GeminiProvider implements AIProvider {
   name = 'Google Gemini';
   private apiKey: string;
   private modelName: string;
 
-  constructor(apiKey: string, modelName: string = 'gemini-1.5-flash') {
+  constructor(apiKey: string, modelName: string = 'gemini-2.5-flash') {
     this.apiKey = apiKey;
     this.modelName = modelName;
   }
@@ -68,6 +122,7 @@ export class GeminiProvider implements AIProvider {
       model: this.modelName,
       generationConfig: {
         responseMimeType: 'application/json',
+        responseSchema: CAPTURE_RESPONSE_SCHEMA,
         temperature: 0.3,
       },
     });
@@ -109,6 +164,7 @@ export class GeminiProvider implements AIProvider {
       model: this.modelName,
       generationConfig: {
         responseMimeType: 'application/json',
+        responseSchema: REVIEW_RESPONSE_SCHEMA,
         temperature: 0.4,
       },
     });

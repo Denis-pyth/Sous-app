@@ -10,17 +10,47 @@ import {
   Trash2,
   ArrowRight,
   FileText,
+  Pencil,
+  X,
 } from 'lucide-react';
 import type { WorkLogDTO } from '../types';
+import type { WorkLogUpdates } from '../useWorkJournal';
 
 interface WorkLogCardProps {
   log: WorkLogDTO;
+  onUpdate: (id: string, updates: WorkLogUpdates) => void;
   onDelete: (id: string) => void;
 }
 
-export function WorkLogCard({ log, onDelete }: WorkLogCardProps) {
+export function WorkLogCard({ log, onUpdate, onDelete }: WorkLogCardProps) {
   const [showStandup, setShowStandup] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editAccomplishments, setEditAccomplishments] = useState('');
+  const [editBlockers, setEditBlockers] = useState('');
+  const [editStandup, setEditStandup] = useState('');
+
+  const handleStartEdit = () => {
+    setEditAccomplishments(log.accomplishments.join('\n'));
+    setEditBlockers((log.blockers || []).join('\n'));
+    setEditStandup(log.statusUpdate);
+    setIsEditing(true);
+  };
+
+  const handleSaveEdit = () => {
+    const accomplishments = editAccomplishments
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const blockers = editBlockers
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const statusUpdate = editStandup.trim() || log.statusUpdate;
+
+    onUpdate(log.id, { accomplishments, blockers, statusUpdate });
+    setIsEditing(false);
+  };
 
   const handleCopyStandup = async () => {
     try {
@@ -68,6 +98,14 @@ export function WorkLogCard({ log, onDelete }: WorkLogCardProps) {
             </button>
 
             <button
+              onClick={isEditing ? () => setIsEditing(false) : handleStartEdit}
+              className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
+              title={isEditing ? 'Cancel edit' : 'Edit log entry'}
+            >
+              {isEditing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
               onClick={() => onDelete(log.id)}
               className="p-1.5 rounded-md text-foreground-muted hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
               title="Delete log entry"
@@ -77,6 +115,59 @@ export function WorkLogCard({ log, onDelete }: WorkLogCardProps) {
           </div>
         </div>
 
+        {/* Inline Edit Mode */}
+        {isEditing ? (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1">
+                Accomplishments (one per line)
+              </label>
+              <textarea
+                value={editAccomplishments}
+                onChange={(e) => setEditAccomplishments(e.target.value)}
+                rows={4}
+                className="w-full rounded-lg bg-background border border-border p-2.5 text-xs text-foreground focus:outline-hidden focus:border-primary resize-y"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1">
+                Blockers (one per line)
+              </label>
+              <textarea
+                value={editBlockers}
+                onChange={(e) => setEditBlockers(e.target.value)}
+                rows={2}
+                className="w-full rounded-lg bg-background border border-border p-2.5 text-xs text-foreground focus:outline-hidden focus:border-primary resize-y"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1">
+                Formatted Standup Markdown
+              </label>
+              <textarea
+                value={editStandup}
+                onChange={(e) => setEditStandup(e.target.value)}
+                rows={6}
+                className="w-full rounded-lg bg-background border border-border p-2.5 text-xs font-mono text-foreground focus:outline-hidden focus:border-primary resize-y"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => setIsEditing(false)}
+                className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-foreground-muted hover:text-foreground cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Verified Accomplishments */}
         {log.accomplishments.length > 0 && (
           <div className="space-y-2 mb-3">
@@ -163,6 +254,8 @@ export function WorkLogCard({ log, onDelete }: WorkLogCardProps) {
               {log.statusUpdate}
             </pre>
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

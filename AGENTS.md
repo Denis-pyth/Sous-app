@@ -68,6 +68,35 @@ Sous-app/
 ---
 
 ## Common Commands
-- `npm run dev`: Launch local Vite development server
+- `npm run dev`: Launch local Vite development server (frontend on `:5173`)
 - `npm run build`: Compile TypeScript and build production bundle
 - `npm run preview`: Preview production build
+- `cd server && npm run dev`: Launch Express API server (backend on `:5000`)
+- `cd server && npm run build`: Compile backend TypeScript
+- `cd server && npm run db:push`: Push Drizzle schema to PostgreSQL
+
+---
+
+## Live Roadmap & Sprint Tracker (ALWAYS KEEP UPDATED)
+
+> **Rule for AI Agents:** Update this section at the end of every sprint or phase so roadmap status is never lost across sessions.
+
+### Completed
+- [x] **Phase 1 — Core Capture & Proof-of-Work Journal:** Local-first autosave (`useAutosaveDraft`), AI standup extraction, chronological timeline with search/metrics, and 1-click Performance Dossier (`BragDocumentModal`).
+- [x] **Phase 2 — Interactive Reminders & Auto Roll-In:** Task queue with Today/Tomorrow/Scheduled/Completed filters, edit modal, and automatic roll-in of completed tasks into today's Work Journal.
+- [x] **Phase 3 — Notion & Jira Cloud Dispatchers:** Live REST dispatchers (`server/src/services/integrations/`) + Settings UI configuration.
+- [x] **Sprint 1 — Real Backend Persistence & Personal Daily-Driver Readiness:**
+  - PostgreSQL CRUD API routes (`/api/work-logs`, `/api/reminders`) via Drizzle ORM with graceful offline/local-first fallback.
+  - Unified frontend `useAuth` onto Auth.js (`/api/auth/session`) and removed dead Supabase calls from `Reminders.tsx` and `useAuth.ts`.
+  - Upgraded Gemini default to `gemini-2.5-flash` with strict `responseSchema` structured JSON output; removed dead duplicate `server/src/services/gemini.ts`.
+  - Removed forced fake demo seed data (clean empty states with optional "Load Sample Evidence").
+  - Added inline editing for generated standups (`StandupResultCard`) and saved journal entries (`WorkLogCard`).
+  - Added 1-click `.md` / `.json` Export and `.json` Import backup on the Work Journal page.
+
+### Next Up
+- [ ] **Sprint 2 — Killer Standup UX (Phase 4):**
+  - Hands-free voice note braindump (mic dictation / audio transcription into Capture editor).
+  - 1-click Slack incoming webhook dispatcher + standup format presets (*Concise Slack*, *Detailed Manager*, *Jira Comment*).
+- [ ] **Sprint 3 — Ship & Deploy:**
+  - Finish remaining Sous → Logit branding cleanup (`package.json`, prompts, `BragDocumentModal`).
+  - Production deployment configs (Vercel/Netlify frontend + Render/Railway backend + managed Postgres) and smoke tests.

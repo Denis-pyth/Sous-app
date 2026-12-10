@@ -1,81 +1,88 @@
 import { useEffect, useState, useCallback } from 'react';
-import { supabase } from '../lib/supabase';
-import type { Session, User } from '@supabase/supabase-js';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+export interface AuthUser {
+  id?: string;
+  name?: string | null;
+  email?: string | null;
+  image?: string | null;
+}
+
+export interface AuthSession {
+  user?: AuthUser | null;
+  expires?: string;
+}
 
 export function useAuth() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
-      if (error) {
-        setError("We couldn't verify your session — please try refreshing.");
+  const refreshSession = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/session`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        setSession(null);
+        setUser(null);
         setLoading(false);
         return;
       }
-      setSession(session);
-      setUser(session?.user ?? null);
+      const data = (await res.json()) as AuthSession | null;
+      if (data && data.user) {
+        setSession(data);
+        setUser(data.user);
+      } else {
+        setSession(null);
+        setUser(null);
+      }
+    } catch {
+      // Offline or server not started yet: operate smoothly in Local-First Guest Mode
+      setSession(null);
+      setUser(null);
+    } finally {
       setLoading(false);
-    });
+    }
+  }, []);
 
-    // Listen for auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-    });
+  useEffect(() => {
+    refreshSession();
+  }, [refreshSession]);
 
-    return () => subscription.unsubscribe();
+  const signInWithProvider = useCallback((provider: 'google' | 'github' | 'slack') => {
+    setError(null);
+    window.location.href = `${API_BASE_URL}/api/auth/signin/${provider}`;
+  }, []);
+
+  const signInWithGoogle = useCallback(() => {
+    signInWithProvider('google');
+  }, [signInWithProvider]);
+
+  const signInWithEmail = useCallback(async (_email: string) => {
+    setError('Email magic links are not enabled yet. Use Google or GitHub sign-in.');
   }, []);
 
   const signInAnonymously = useCallback(async () => {
     setError(null);
-    const { error } = await supabase.auth.signInAnonymously();
-    if (error) {
-      setError("We couldn't sign you in — try again?");
-    }
-  }, []);
-
-  const signInWithGoogle = useCallback(async (
-    withCalendar = false
-  ) => {
-    setError(null);
-    const scopes = withCalendar
-      ? 'https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events'
-      : undefined;
-
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        scopes,
-        queryParams: {
-          access_type: 'offline',
-          prompt: 'consent',
-        },
-        redirectTo: window.location.origin,
-      },
-    });
-
-    if (error) {
-      setError("We couldn't start the Google sign-in — try again?");
-    }
-  }, []);
-
-  const signInWithEmail = useCallback(async (email: string) => {
-    setError(null);
-    const { error } = await supabase.auth.updateUser({ email });
-    if (error) {
-      setError("We couldn't link your email — try again?");
-    }
+    setSession(null);
+    setUser(null);
   }, []);
 
   const signOut = useCallback(async () => {
     setError(null);
-    await supabase.auth.signOut();
+    try {
+      await fetch(`${API_BASE_URL}/api/auth/signout`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      // ignore network error on signout
+    }
+    setSession(null);
+    setUser(null);
   }, []);
 
   return {
@@ -83,10 +90,12 @@ export function useAuth() {
     user,
     loading,
     error,
+    refreshSession,
+    signInWithProvider,
     signInAnonymously,
     signInWithGoogle,
     signInWithEmail,
     signOut,
-    isAnonymous: user?.is_anonymous ?? false,
+    isAnonymous: !user,
   };
 }

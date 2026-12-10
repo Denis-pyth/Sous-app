@@ -10,7 +10,7 @@ export function getAIProvider(overrideProvider?: SupportedAIProvider, overrideMo
 
   switch (providerType) {
     case 'gemini': {
-      const model = overrideModel || process.env.AI_MODEL || 'gemini-1.5-flash';
+      const model = overrideModel || process.env.AI_MODEL || 'gemini-2.5-flash';
       return new GeminiProvider(apiKey, model);
     }
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import {
   LogOut,
   User,
-  Mail,
+  LogIn,
   FileText,
   Briefcase,
   CheckCircle2,
@@ -12,15 +12,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useIntegrationConfig } from '../hooks/useIntegrationConfig';
+import { SignInModal } from '../components/SignInModal';
 
 export function Settings() {
-  const { user, isAnonymous, signInWithEmail, signOut } = useAuth();
+  const { user, isAnonymous, signOut } = useAuth();
   const { config, saveConfig, serverStatus, isNotionReady, isJiraReady } = useIntegrationConfig();
 
-  const [emailInput, setEmailInput] = useState('');
-  const [showEmailInput, setShowEmailInput] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [showSignInModal, setShowSignInModal] = useState(false);
 
   // Accordion states for integration configuration
   const [openNotion, setOpenNotion] = useState(false);
@@ -46,17 +44,6 @@ export function Settings() {
     setJiraApiToken(config.jiraApiToken);
     setJiraProjectKey(config.jiraProjectKey);
   }, [config]);
-
-  const handleLinkEmail = async () => {
-    if (!emailInput.trim()) return;
-    setSaving(true);
-    setMessage(null);
-    await signInWithEmail(emailInput);
-    setMessage('Check your email to complete the link.');
-    setShowEmailInput(false);
-    setEmailInput('');
-    setSaving(false);
-  };
 
   const handleSaveNotion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,36 +95,13 @@ export function Settings() {
 
           {(isAnonymous || !user) && (
             <div className="px-4 py-3 border-t border-border">
-              {showEmailInput ? (
-                <div className="flex gap-2">
-                  <div className="flex items-center gap-2 flex-1 bg-background border border-border rounded-lg px-3 py-1.5">
-                    <Mail className="w-4 h-4 text-foreground-muted shrink-0" />
-                    <input
-                      type="email"
-                      value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
-                      placeholder="your@email.com"
-                      className="flex-1 bg-transparent text-sm text-foreground placeholder:text-foreground-muted outline-none"
-                      onKeyDown={(e) => e.key === 'Enter' && handleLinkEmail()}
-                    />
-                  </div>
-                  <button
-                    onClick={handleLinkEmail}
-                    disabled={!emailInput.trim() || saving}
-                    className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold transition-all disabled:opacity-40 cursor-pointer"
-                  >
-                    Link
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setShowEmailInput(true)}
-                  className="flex items-center gap-2.5 text-xs font-medium text-foreground-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <Mail className="w-4 h-4" />
-                  <span>Link email address</span>
-                </button>
-              )}
+              <button
+                onClick={() => setShowSignInModal(true)}
+                className="flex items-center gap-2 text-xs font-medium text-primary hover:underline transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign in with Google or GitHub to sync across devices</span>
+              </button>
             </div>
           )}
         </div>
@@ -351,13 +315,6 @@ export function Settings() {
           </div>
         </div>
 
-        {/* Message */}
-        {message && (
-          <div className="p-3 rounded-lg bg-primary/10 text-primary text-xs text-center">
-            {message}
-          </div>
-        )}
-
         {/* Sign Out */}
         {user && !isAnonymous && (
           <button
@@ -375,6 +332,13 @@ export function Settings() {
           Logit — Work Evidence & Daily Log
         </p>
       </div>
+
+      <SignInModal
+        isOpen={showSignInModal}
+        onClose={() => setShowSignInModal(false)}
+        title="Sign in to Logit"
+        description="Sync your proof-of-work journal and reminders across all your devices."
+      />
     </div>
   );
 }

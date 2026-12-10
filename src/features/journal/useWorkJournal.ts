@@ -2,8 +2,19 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { WorkLogDTO, GroupedWorkLogs, JournalDateGroup } from './types';
 
 const STORAGE_KEY = 'sous_work_journal_entries';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// High-craft starter seeds representing modern builders, operators, and working professionals
+export type SyncStatus = 'local' | 'syncing' | 'synced';
+
+export interface WorkLogUpdates {
+  statusUpdate?: string;
+  accomplishments?: string[];
+  blockers?: string[];
+  nextSteps?: { title: string; due_date?: string }[];
+}
+
+// Optional sample seeds — only loaded if the user explicitly clicks "Load Sample Evidence"
 const DEFAULT_SEED_LOGS: WorkLogDTO[] = [
   {
     id: 'seed-log-today',
@@ -35,33 +46,13 @@ const DEFAULT_SEED_LOGS: WorkLogDTO[] = [
       'Diagnosed and resolved facility infrastructure bottleneck with engineering team',
       'Submitted verified safety and operational log to district oversight board',
     ],
-    blockers: [
-      'Pending municipal permits from city planning division',
-    ],
+    blockers: ['Pending municipal permits from city planning division'],
     nextSteps: [
       { title: 'Obtain municipal permit certification for Phase 2' },
       { title: 'Distribute revised contractor schedule to field crew' },
     ],
     createdAt: new Date(Date.now() - 86400000).toISOString(),
     updatedAt: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    id: 'seed-log-earlier',
-    userId: 'guest-user',
-    logDate: new Date(Date.now() - 86400000 * 3).toISOString().split('T')[0],
-    rawText: 'Prepared defense arguments and evidence dossier for client arbitration. Finalized terms of settlement with opposing counsel. Updated firm partners on case timeline.',
-    statusUpdate: '### Daily Work Summary\n\n**Key Accomplishments:**\n- Drafted comprehensive arbitration brief and indexed 45 evidentiary exhibits.\n- Negotiated core settlement clauses with opposing counsel, protecting client liabilities.\n- Briefed executive partners on settlement risk analysis and projected timeline.\n\n**Blockers:**\n- None. Case documents finalized ahead of filing deadline.\n\n**Next Steps:**\n- File formal arbitration petition with registrar.',
-    accomplishments: [
-      'Authored 45-page arbitration evidence dossier ahead of strict filing cutoff',
-      'Secured favorable settlement terms protecting client from indemnification liabilities',
-      'Delivered strategic briefing to senior partners on case valuation and risk outlook',
-    ],
-    blockers: [],
-    nextSteps: [
-      { title: 'File formal arbitration petition with registrar' },
-    ],
-    createdAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000 * 3).toISOString(),
   },
 ];
 
@@ -71,15 +62,17 @@ export function useWorkJournal() {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       }
     } catch {
-      // ignore parse error, fallback to seed
+      // ignore parse error
     }
-    return DEFAULT_SEED_LOGS;
+    return [];
   });
+
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
 
   // Persist to localStorage whenever logs change
   useEffect(() => {
@@ -90,7 +83,45 @@ export function useWorkJournal() {
     }
   }, [logs]);
 
-  // Add a new work log entry
+  // Hydrate from PostgreSQL backend if reachable
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrateFromServer() {
+      setSyncStatus('syncing');
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/work-logs`, {
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          if (!cancelled) setSyncStatus('local');
+          return;
+        }
+        const data = (await res.json()) as { logs?: WorkLogDTO[] };
+        if (cancelled || !Array.isArray(data.logs)) return;
+
+        setLogs((localLogs) => {
+          const serverLogs = data.logs!;
+          const serverIds = new Set(serverLogs.map((l) => l.id));
+          // Keep any unsynced local-only logs alongside server records
+          const unsyncedLocal = localLogs.filter(
+            (l) => !UUID_REGEX.test(l.id) && !serverIds.has(l.id)
+          );
+          const merged = [...unsyncedLocal, ...serverLogs];
+          merged.sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '') || b.createdAt.localeCompare(a.createdAt));
+          return merged;
+        });
+        setSyncStatus('synced');
+      } catch {
+        if (!cancelled) setSyncStatus('local');
+      }
+    }
+    hydrateFromServer();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Add a new work log entry (optimistic local + background DB sync)
   const addLog = useCallback(
     (entry: {
       rawText: string;
@@ -102,9 +133,10 @@ export function useWorkJournal() {
     }) => {
       const now = new Date();
       const todayStr = entry.logDate || now.toISOString().split('T')[0];
+      const tempId = `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
       const newLog: WorkLogDTO = {
-        id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        id: tempId,
         userId: 'current-user',
         logDate: todayStr,
         rawText: entry.rawText,
@@ -117,14 +149,100 @@ export function useWorkJournal() {
       };
 
       setLogs((prev) => [newLog, ...prev]);
+
+      // Background sync to PostgreSQL
+      fetch(`${API_BASE_URL}/api/work-logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          logDate: todayStr,
+          rawText: entry.rawText,
+          statusUpdate: entry.statusUpdate,
+          accomplishments: entry.accomplishments || [],
+          blockers: entry.blockers || [],
+          nextSteps: entry.nextSteps || [],
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const saved = (await res.json()) as WorkLogDTO;
+          setLogs((prev) => prev.map((l) => (l.id === tempId ? saved : l)));
+          setSyncStatus('synced');
+        })
+        .catch(() => {
+          // Offline / DB not running — localStorage copy is preserved
+        });
+
       return newLog;
     },
     []
   );
 
+  // Edit an existing work log entry (optimistic local + background DB sync)
+  const updateLog = useCallback((id: string, updates: WorkLogUpdates) => {
+    const updatedAt = new Date().toISOString();
+    setLogs((prev) =>
+      prev.map((log) =>
+        log.id === id
+          ? {
+              ...log,
+              ...updates,
+              updatedAt,
+            }
+          : log
+      )
+    );
+
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/work-logs/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(updates),
+      })
+        .then((res) => {
+          if (res.ok) setSyncStatus('synced');
+        })
+        .catch(() => {
+          // offline resilient
+        });
+    }
+  }, []);
+
   // Delete a work log entry
   const deleteLog = useCallback((id: string) => {
     setLogs((prev) => prev.filter((log) => log.id !== id));
+
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/work-logs/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      }).catch(() => {
+        // offline resilient
+      });
+    }
+  }, []);
+
+  // Import logs from a JSON backup (deduplicating by id)
+  const importLogs = useCallback((incoming: WorkLogDTO[]): number => {
+    const valid = incoming.filter(
+      (item) =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.logDate === 'string' &&
+        typeof item.statusUpdate === 'string'
+    );
+    if (valid.length === 0) return 0;
+
+    setLogs((prev) => {
+      const existingIds = new Set(prev.map((l) => l.id));
+      const fresh = valid.filter((item) => !existingIds.has(item.id));
+      const merged = [...fresh, ...prev];
+      merged.sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '') || b.createdAt.localeCompare(a.createdAt));
+      return merged;
+    });
+    return valid.length;
   }, []);
 
   // Clear all logs
@@ -132,7 +250,7 @@ export function useWorkJournal() {
     setLogs([]);
   }, []);
 
-  // Reset to demo seeds
+  // Load optional sample demo seeds
   const resetToSeeds = useCallback(() => {
     setLogs(DEFAULT_SEED_LOGS);
   }, []);
@@ -144,9 +262,9 @@ export function useWorkJournal() {
     let totalNextSteps = 0;
 
     for (const log of logs) {
-      totalWins += (log.accomplishments?.length || 0);
-      totalBlockers += (log.blockers?.length || 0);
-      totalNextSteps += (log.nextSteps?.length || 0);
+      totalWins += log.accomplishments?.length || 0;
+      totalBlockers += log.blockers?.length || 0;
+      totalNextSteps += log.nextSteps?.length || 0;
     }
 
     return {
@@ -158,52 +276,55 @@ export function useWorkJournal() {
   }, [logs]);
 
   // Group logs by date
-  const groupLogs = useCallback((filterText = ''): GroupedWorkLogs[] => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
+  const groupLogs = useCallback(
+    (filterText = ''): GroupedWorkLogs[] => {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+      const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
 
-    const searchLower = filterText.trim().toLowerCase();
+      const searchLower = filterText.trim().toLowerCase();
 
-    const filtered = logs.filter((log) => {
-      if (!searchLower) return true;
-      return (
-        log.statusUpdate.toLowerCase().includes(searchLower) ||
-        log.rawText.toLowerCase().includes(searchLower) ||
-        log.accomplishments.some((a) => a.toLowerCase().includes(searchLower)) ||
-        log.blockers.some((b) => b.toLowerCase().includes(searchLower)) ||
-        log.nextSteps.some((n) => n.title.toLowerCase().includes(searchLower))
-      );
-    });
+      const filtered = logs.filter((log) => {
+        if (!searchLower) return true;
+        return (
+          log.statusUpdate.toLowerCase().includes(searchLower) ||
+          log.rawText.toLowerCase().includes(searchLower) ||
+          log.accomplishments.some((a) => a.toLowerCase().includes(searchLower)) ||
+          log.blockers.some((b) => b.toLowerCase().includes(searchLower)) ||
+          log.nextSteps.some((n) => n.title.toLowerCase().includes(searchLower))
+        );
+      });
 
-    const groups: Record<JournalDateGroup, WorkLogDTO[]> = {
-      Today: [],
-      Yesterday: [],
-      'This Week': [],
-      Earlier: [],
-    };
+      const groups: Record<JournalDateGroup, WorkLogDTO[]> = {
+        Today: [],
+        Yesterday: [],
+        'This Week': [],
+        Earlier: [],
+      };
 
-    for (const log of filtered) {
-      const date = log.logDate;
-      if (date === todayStr) {
-        groups.Today.push(log);
-      } else if (date === yesterday) {
-        groups.Yesterday.push(log);
-      } else if (date >= sevenDaysAgo) {
-        groups['This Week'].push(log);
-      } else {
-        groups.Earlier.push(log);
+      for (const log of filtered) {
+        const date = log.logDate;
+        if (date === todayStr) {
+          groups.Today.push(log);
+        } else if (date === yesterday) {
+          groups.Yesterday.push(log);
+        } else if (date >= sevenDaysAgo) {
+          groups['This Week'].push(log);
+        } else {
+          groups.Earlier.push(log);
+        }
       }
-    }
 
-    const result: GroupedWorkLogs[] = [];
-    if (groups.Today.length > 0) result.push({ group: 'Today', logs: groups.Today });
-    if (groups.Yesterday.length > 0) result.push({ group: 'Yesterday', logs: groups.Yesterday });
-    if (groups['This Week'].length > 0) result.push({ group: 'This Week', logs: groups['This Week'] });
-    if (groups.Earlier.length > 0) result.push({ group: 'Earlier', logs: groups.Earlier });
+      const result: GroupedWorkLogs[] = [];
+      if (groups.Today.length > 0) result.push({ group: 'Today', logs: groups.Today });
+      if (groups.Yesterday.length > 0) result.push({ group: 'Yesterday', logs: groups.Yesterday });
+      if (groups['This Week'].length > 0) result.push({ group: 'This Week', logs: groups['This Week'] });
+      if (groups.Earlier.length > 0) result.push({ group: 'Earlier', logs: groups.Earlier });
 
-    return result;
-  }, [logs]);
+      return result;
+    },
+    [logs]
+  );
 
   // Automatically roll a completed reminder into that day's verified accomplishments
   const rollCompletedTaskIntoJournal = useCallback(
@@ -212,29 +333,30 @@ export function useWorkJournal() {
       const accomplishmentText = taskTitle.trim();
       if (!accomplishmentText) return;
 
+      let updatedExisting: WorkLogDTO | null = null;
+      let createdNew: WorkLogDTO | null = null;
+
       setLogs((prev) => {
         const existingIndex = prev.findIndex((log) => log.logDate === targetDate);
 
         if (existingIndex >= 0) {
           const existing = prev[existingIndex];
-          // Avoid duplicate entry if already present
           if (existing.accomplishments.includes(accomplishmentText)) {
             return prev;
           }
 
-          const updatedLog: WorkLogDTO = {
+          updatedExisting = {
             ...existing,
             accomplishments: [accomplishmentText, ...existing.accomplishments],
             updatedAt: new Date().toISOString(),
           };
 
           const newLogs = [...prev];
-          newLogs[existingIndex] = updatedLog;
+          newLogs[existingIndex] = updatedExisting;
           return newLogs;
         } else {
-          // Create new work log for targetDate
           const now = new Date();
-          const newLog: WorkLogDTO = {
+          createdNew = {
             id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             userId: 'current-user',
             logDate: targetDate,
@@ -246,17 +368,52 @@ export function useWorkJournal() {
             createdAt: now.toISOString(),
             updatedAt: now.toISOString(),
           };
-          return [newLog, ...prev];
+          return [createdNew, ...prev];
         }
       });
+
+      // Background sync rolled-in update
+      if (updatedExisting && UUID_REGEX.test((updatedExisting as WorkLogDTO).id)) {
+        const target = updatedExisting as WorkLogDTO;
+        fetch(`${API_BASE_URL}/api/work-logs/${target.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ accomplishments: target.accomplishments }),
+        }).catch(() => {});
+      } else if (createdNew) {
+        const target = createdNew as WorkLogDTO;
+        fetch(`${API_BASE_URL}/api/work-logs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            logDate: target.logDate,
+            rawText: target.rawText,
+            statusUpdate: target.statusUpdate,
+            accomplishments: target.accomplishments,
+            blockers: target.blockers,
+            nextSteps: target.nextSteps,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) return;
+            const saved = (await res.json()) as WorkLogDTO;
+            setLogs((prev) => prev.map((l) => (l.id === target.id ? saved : l)));
+          })
+          .catch(() => {});
+      }
     },
     []
   );
 
   return {
     logs,
+    syncStatus,
     addLog,
+    updateLog,
     deleteLog,
+    importLogs,
     clearAllLogs,
     resetToSeeds,
     stats,

@@ -1,72 +1,36 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, CheckCircle2, ListTodo, Plus } from 'lucide-react';
+import { BookOpen, CheckCircle2 } from 'lucide-react';
 import { FilterTabs, type ReminderFilterKey } from '../components/FilterTabs';
 import { ReminderList } from '../components/ReminderList';
 import { AddReminderBar } from '../components/AddReminderBar';
 import { EditReminderModal, type ReminderUpdates } from '../components/EditReminderModal';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
-import { supabase } from '../lib/supabase';
 import type { Reminder } from '../lib/supabase';
+import type { ReminderDTO } from '../types/contracts';
 
-const todayStr = new Date().toISOString().split('T')[0];
-const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
-const upcomingStr = new Date(Date.now() + 86400000 * 4).toISOString().split('T')[0];
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const DEFAULT_SEED_REMINDERS: Reminder[] = [
-  {
-    id: 'seed-rem-1',
-    user_id: 'guest',
-    title: 'Review final revised inventory audits with site managers',
+function dtoToReminder(dto: ReminderDTO): Reminder {
+  return {
+    id: dto.id,
+    user_id: dto.userId,
+    title: dto.title,
+    notes: dto.notes ?? null,
     type: 'standard',
-    due_date: todayStr,
-    due_time: '10:00:00',
-    is_important: true,
-    is_completed: false,
-    completed_at: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'seed-rem-2',
-    user_id: 'guest',
-    title: 'Follow up on client approval for commercial lease agreement terms',
-    type: 'standard',
-    due_date: tomorrowStr,
-    due_time: '14:30:00',
-    is_important: false,
-    is_completed: false,
-    completed_at: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'seed-rem-3',
-    user_id: 'guest',
-    title: 'Obtain municipal permit certification for Phase 2 implementation',
-    type: 'standard',
-    due_date: upcomingStr,
-    due_time: null,
-    is_important: true,
-    is_completed: false,
-    completed_at: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'seed-rem-4',
-    user_id: 'guest',
-    title: 'Distribute revised contractor schedule to field crew',
-    type: 'standard',
-    due_date: upcomingStr,
-    due_time: null,
-    is_important: false,
-    is_completed: false,
-    completed_at: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+    meal_type: null,
+    is_important: dto.isImportant,
+    due_date: dto.dueDate ?? null,
+    due_time: dto.dueTime ?? null,
+    is_completed: dto.isCompleted,
+    completed_at: dto.completedAt ?? null,
+    source: dto.source,
+    created_at: dto.createdAt,
+    updated_at: dto.updatedAt,
+  };
+}
 
 export function Reminders() {
   const [filter, setFilter] = useState<ReminderFilterKey>('all');
@@ -76,27 +40,63 @@ export function Reminders() {
 
   const [reminders, setReminders] = useState<Reminder[]>(() => {
     try {
-      const stored = localStorage.getItem('sous_local_reminders');
+      const stored = localStorage.getItem(REMINDERS_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
       // ignore
     }
-    return DEFAULT_SEED_REMINDERS;
+    return [];
   });
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading] = useState(false);
+  const [error] = useState<string | null>(null);
 
   const saveLocalReminders = useCallback((items: Reminder[]) => {
     setReminders(items);
     try {
-      localStorage.setItem('sous_local_reminders', JSON.stringify(items));
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(items));
     } catch {
       // ignore
     }
+  }, []);
+
+  // Hydrate reminders from PostgreSQL backend if reachable
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrate() {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/reminders`, {
+          credentials: 'include',
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { reminders?: ReminderDTO[] };
+        if (cancelled || !Array.isArray(data.reminders)) return;
+
+        const serverReminders = data.reminders.map(dtoToReminder);
+        setReminders((localItems) => {
+          const serverIds = new Set(serverReminders.map((r) => r.id));
+          const unsyncedLocal = localItems.filter(
+            (r) => !UUID_REGEX.test(r.id) && !serverIds.has(r.id)
+          );
+          const merged = [...unsyncedLocal, ...serverReminders];
+          try {
+            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+          return merged;
+        });
+      } catch {
+        // Offline / local-first mode
+      }
+    }
+    hydrate();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleToggleComplete = async (id: string, completed: boolean) => {
@@ -114,25 +114,18 @@ export function Reminders() {
     saveLocalReminders(updated);
 
     if (completed && target) {
-      // Magically roll into Today's Proof of Work Journal!
       rollCompletedTaskIntoJournal(target.title);
       setJustRolledTask(target.title);
       setTimeout(() => setJustRolledTask(null), 5000);
     }
 
-    try {
-      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (session?.user) {
-        await supabase
-          .from('reminders')
-          .update({
-            is_completed: completed,
-            completed_at: completed ? new Date().toISOString() : null,
-          })
-          .eq('id', id);
-      }
-    } catch {
-      // offline / guest resilient fallback
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ isCompleted: completed }),
+      }).catch(() => {});
     }
   };
 
@@ -140,62 +133,75 @@ export function Reminders() {
     const updated = reminders.map((r) => (r.id === id ? { ...r, is_important: important } : r));
     saveLocalReminders(updated);
 
-    try {
-      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (session?.user) {
-        await supabase
-          .from('reminders')
-          .update({ is_important: important })
-          .eq('id', id);
-      }
-    } catch {
-      // offline / guest resilient fallback
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ isImportant: important }),
+      }).catch(() => {});
     }
   };
 
   const handleDelete = async (id: string) => {
     const updated = reminders.filter((r) => r.id !== id);
     saveLocalReminders(updated);
-    try {
-      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (session?.user) {
-        await supabase.from('reminders').delete().eq('id', id);
-      }
-    } catch {
-      // offline / guest resilient fallback
+
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      }).catch(() => {});
     }
   };
 
   const handleAdd = async (title: string, dueDate?: string, dueTime?: string) => {
+    const tempId = `rem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const nowIso = new Date().toISOString();
     const newReminder: Reminder = {
-      id: `rem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: tempId,
       user_id: 'guest',
       title,
+      notes: null,
       type: 'standard',
+      meal_type: null,
       due_date: dueDate || null,
       due_time: dueTime || null,
       is_important: false,
       is_completed: false,
       completed_at: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      source: 'manual',
+      created_at: nowIso,
+      updated_at: nowIso,
     };
 
     saveLocalReminders([newReminder, ...reminders]);
 
-    try {
-      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (session?.user) {
-        await supabase
-          .from('reminders')
-          .insert({
-            ...newReminder,
-            user_id: session.user.id,
-          });
-      }
-    } catch {
-      // offline / guest resilient fallback
-    }
+    fetch(`${API_BASE_URL}/api/reminders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        title,
+        dueDate: dueDate || null,
+        dueTime: dueTime || null,
+        source: 'manual',
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const saved = dtoToReminder((await res.json()) as ReminderDTO);
+        setReminders((prev) => {
+          const next = prev.map((r) => (r.id === tempId ? saved : r));
+          try {
+            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
   };
 
   const handleSaveEdit = (id: string, updates: ReminderUpdates) => {
@@ -211,6 +217,19 @@ export function Reminders() {
         : r
     );
     saveLocalReminders(updated);
+
+    if (UUID_REGEX.test(id)) {
+      fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          title: updates.title,
+          dueDate: updates.due_date,
+          dueTime: updates.due_time,
+        }),
+      }).catch(() => {});
+    }
   };
 
   // Filtered view

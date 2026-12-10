@@ -73,7 +73,13 @@ export function createAuthMiddleware() {
   if (providers.length === 0) {
     // Graceful fallback route when OAuth credentials are not yet configured in development
     return (req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith('/api/auth/signin') || req.path.startsWith('/api/auth/callback')) {
+      if (req.path === '/session' || req.path === '/api/auth/session') {
+        return res.json({ user: null, providers: [] });
+      }
+      if (req.path === '/signout' || req.path === '/api/auth/signout') {
+        return res.json({ ok: true });
+      }
+      if (req.path.startsWith('/signin') || req.path.startsWith('/callback') || req.path.startsWith('/api/auth/signin') || req.path.startsWith('/api/auth/callback')) {
         return res.status(503).json({
           error: 'OAuth is not yet configured. Set AUTH_GOOGLE_ID or AUTH_GITHUB_ID in server/.env.',
           configuredProviders: [],

@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import { WorkLogCard } from './WorkLogCard';
 import type { GroupedWorkLogs, WorkLogDTO } from '../types';
+import type { WorkLogUpdates } from '../useWorkJournal';
 
 interface JournalTimelineProps {
   groups: GroupedWorkLogs[];
   totalLogs: number;
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  onUpdateLog: (id: string, updates: WorkLogUpdates) => void;
   onDeleteLog: (id: string) => void;
   onNewBraindump: () => void;
   onOpenBragDoc: () => void;
@@ -28,6 +30,7 @@ export function JournalTimeline({
   totalLogs,
   searchQuery,
   onSearchChange,
+  onUpdateLog,
   onDeleteLog,
   onNewBraindump,
   onOpenBragDoc,
@@ -149,6 +152,7 @@ export function JournalTimeline({
               <WorkLogCard
                 key={log.id}
                 log={log}
+                onUpdate={onUpdateLog}
                 onDelete={onDeleteLog}
               />
             ))}
