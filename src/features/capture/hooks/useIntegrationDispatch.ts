@@ -45,6 +45,13 @@ export function useIntegrationDispatch() {
     error: null,
   });
 
+  const [calendarStatus, setCalendarStatus] = useState<DispatchStatus>({
+    loading: false,
+    done: false,
+    error: null,
+    url: null,
+  });
+
   const pushToNotion = async (title: string, content: string) => {
     setNotionStatus({ loading: true, done: false, error: null, url: null });
     try {
@@ -209,14 +216,50 @@ export function useIntegrationDispatch() {
     }
   };
 
+  const pushTodosToCalendar = async (todos: TodoItem[]) => {
+    if (todos.length === 0) return;
+    setCalendarStatus({ loading: true, done: false, error: null, url: null });
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const response = await fetch(`${API_BASE_URL}/api/integrations/google-calendar/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          timeZone,
+          items: todos.map((t) => ({
+            title: t.title,
+            dueDate: t.due_date || null,
+          })),
+        }),
+      }).catch(() => {
+        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+      });
+
+      const data = await response.json();
+      if (!response.ok || data.error) {
+        throw new Error(data.error || `Google Calendar sync failed (${response.status})`);
+      }
+
+      const firstUrl = data.events?.[0]?.url || data.url || null;
+      setCalendarStatus({ loading: false, done: true, error: null, url: firstUrl });
+      setTimeout(() => setCalendarStatus((s) => ({ ...s, done: false })), 8000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Calendar push failed';
+      setCalendarStatus({ loading: false, done: false, error: msg, url: null });
+    }
+  };
+
   return {
     notionStatus,
     jiraStatus,
     slackStatus,
     remindersStatus,
+    calendarStatus,
     pushToNotion,
     pushToJira,
     pushToSlack,
     addTodosToReminders,
+    pushTodosToCalendar,
   };
 }

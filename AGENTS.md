@@ -112,10 +112,12 @@ Sous-app/
   - Jira Cloud (Atlassian 3LO) OAuth (`server/src/routes/jiraOAuth.ts`: `/connect`, `/callback` with `offline_access` automatic refresh token rotation, site/project picker, OAuth Bearer `pushToJira`).
   - Clean 1-click Settings UI across Slack, Notion, and Jira (all manual API token/webhook forms removed from Settings; zero client-side secrets in `localStorage`).
 
-### Next Up — Phase 5B & 5C: Google Calendar OAuth, Voice Polish & Ship
-- [ ] **Phase 5B — Multi-Tenant Google Calendar OAuth (Push Reminders → Calendar) + Voice Polish:**
-  - Google Calendar OAuth (`GET /api/integrations/google-calendar/connect` + `/callback`, `calendar.events` scope, encrypted `access_token` + `refresh_token` rotation in `integration_connections`).
-  - 1-click "Connect Google Calendar" in Settings + 1-click "Push to Google Calendar" on Reminders and extracted next steps.
-  - Phase 4 Voice Polish: 60-second recording cap/progress indicator + optional 1-click "Voice → Auto-Compile Standup".
+- [x] **Phase 5B — Multi-Tenant Google Calendar OAuth (Push Reminders → Calendar) + Voice Polish:**
+  - Google Calendar OAuth (`server/src/routes/googleCalendarOAuth.ts`: `/connect`, `/callback` with `calendar.events` scope, encrypted `access_token` + `refresh_token` rotation in `integration_connections`, `/connection`, `/disconnect`).
+  - Google Calendar event dispatcher (`server/src/services/integrations/googleCalendar.ts` + `POST /api/integrations/google-calendar/push` supporting single reminder or batch extracted next steps).
+  - 1-click "Connect Google Calendar" in Settings + 1-click Calendar push buttons on `ReminderItem` and `ExtractedTodoList`.
+  - Phase 4 Voice Polish: 60-second recording cap (`MAX_VOICE_SECONDS = 60`), live `0:14 / 1:00` countdown + progress bar, and optional 1-click **Auto-compile** toggle.
+
+### Next Up — Phase 5C: Live E2E Dogfooding, Branding & Production Deployment
 - [ ] **Phase 5C — Live E2E Dogfooding & Production Deployment:**
   - Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`) and Gemini API key; finish remaining Sous → Logit branding cleanup (`package.json`, `BragDocumentModal`, `AuthGate`); deploy to production (Vercel + Render/Railway + managed Postgres).

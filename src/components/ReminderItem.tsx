@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Star, Trash2, Pencil, CheckCircle2, Calendar } from 'lucide-react';
+import { Star, Trash2, Pencil, CheckCircle2, Calendar, CalendarPlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Reminder } from '../lib/supabase';
 
@@ -9,6 +9,8 @@ interface ReminderItemProps {
   onToggleImportant: (id: string, important: boolean) => void;
   onDelete: (id: string) => void;
   onEdit: (reminder: Reminder) => void;
+  onPushToCalendar?: (reminder: Reminder) => void;
+  isPushingCalendar?: boolean;
 }
 
 function formatTime(time: string | null): string {
@@ -40,6 +42,8 @@ export function ReminderItem({
   onToggleImportant,
   onDelete,
   onEdit,
+  onPushToCalendar,
+  isPushingCalendar,
 }: ReminderItemProps) {
   const [removing, setRemoving] = useState(false);
   const completed = reminder.is_completed;
@@ -143,6 +147,22 @@ export function ReminderItem({
 
             {/* Actions */}
             <div className="flex items-center gap-1 shrink-0">
+              {!completed && onPushToCalendar && (
+                <button
+                  type="button"
+                  disabled={isPushingCalendar}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPushToCalendar(reminder);
+                  }}
+                  className="p-1.5 rounded-md text-foreground-muted hover:text-primary transition-colors cursor-pointer disabled:opacity-40"
+                  aria-label="Push reminder to Google Calendar"
+                  title="Push to Google Calendar"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={(e) => {

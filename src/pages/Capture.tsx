@@ -14,6 +14,7 @@ import type { CaptureResult, TodoItem } from '../features/capture/types';
 import type { StandupFormat } from '../types/contracts';
 
 const FORMAT_STORAGE_KEY = 'logit_standup_format';
+const AUTO_COMPILE_VOICE_KEY = 'logit_auto_compile_voice';
 
 export function Capture() {
   const { user } = useAuth();
@@ -54,29 +55,49 @@ export function Capture() {
     }
   };
 
+  const [autoCompileVoice, setAutoCompileVoice] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_COMPILE_VOICE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleAutoCompileVoiceChange = (enabled: boolean) => {
+    setAutoCompileVoice(enabled);
+    try {
+      localStorage.setItem(AUTO_COMPILE_VOICE_KEY, String(enabled));
+    } catch {
+      // ignore
+    }
+  };
+
   const captureMutation = useCaptureMutation();
   const {
     notionStatus,
     jiraStatus,
     slackStatus,
     remindersStatus,
+    calendarStatus,
     pushToNotion,
     pushToJira,
     pushToSlack,
     addTodosToReminders,
+    pushTodosToCalendar,
   } = useIntegrationDispatch();
 
   const { addLog, updateLog } = useWorkJournal();
   const [justLogged, setJustLogged] = useState(false);
   const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
 
-  const handleProcess = () => {
-    captureMutation.mutate({ rawText, format: standupFormat }, {
+  const handleProcess = (overrideText?: string) => {
+    const textToProcess = typeof overrideText === 'string' ? overrideText : rawText;
+    captureMutation.mutate({ rawText: textToProcess, format: standupFormat }, {
       onSuccess: (data) => {
         setResult(data);
         // Automatically preserve in Work Journal
         const saved = addLog({
-          rawText,
+          rawText: textToProcess,
           statusUpdate: data.statusUpdate,
           accomplishments: data.accomplishments || [],
           blockers: data.blockers || [],
@@ -131,6 +152,8 @@ export function Capture() {
           onChange={setRawText}
           format={standupFormat}
           onFormatChange={handleFormatChange}
+          autoCompileVoice={autoCompileVoice}
+          onAutoCompileVoiceChange={handleAutoCompileVoiceChange}
           onProcess={handleProcess}
           onClear={handleClear}
           isProcessing={captureMutation.isPending}
@@ -188,9 +211,13 @@ export function Capture() {
               <ExtractedTodoList
                 todos={result.todos}
                 onAddSelectedToReminders={(selected: TodoItem[]) => addTodosToReminders(selected)}
+                onPushSelectedToCalendar={(selected: TodoItem[]) => pushTodosToCalendar(selected)}
                 isAdding={remindersStatus.loading}
                 isDone={remindersStatus.done}
                 error={remindersStatus.error}
+                isPushingCalendar={calendarStatus.loading}
+                isCalendarDone={calendarStatus.done}
+                calendarError={calendarStatus.error}
               />
             )}
           </div>

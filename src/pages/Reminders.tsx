@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, CheckCircle2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, Calendar, ExternalLink } from 'lucide-react';
 import { FilterTabs, type ReminderFilterKey } from '../components/FilterTabs';
 import { ReminderList } from '../components/ReminderList';
 import { AddReminderBar } from '../components/AddReminderBar';
@@ -37,6 +37,12 @@ export function Reminders() {
   const { rollCompletedTaskIntoJournal } = useWorkJournal();
   const [justRolledTask, setJustRolledTask] = useState<string | null>(null);
   const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
+  const [pushingCalendarId, setPushingCalendarId] = useState<string | null>(null);
+  const [calendarFeedback, setCalendarFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    url?: string;
+  } | null>(null);
 
   const [reminders, setReminders] = useState<Reminder[]>(() => {
     try {
@@ -232,6 +238,43 @@ export function Reminders() {
     }
   };
 
+  const handlePushToCalendar = async (reminder: Reminder) => {
+    setPushingCalendarId(reminder.id);
+    setCalendarFeedback(null);
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const res = await fetch(`${API_BASE_URL}/api/integrations/google-calendar/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          title: reminder.title,
+          notes: reminder.notes,
+          dueDate: reminder.due_date,
+          dueTime: reminder.due_time,
+          timeZone,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        throw new Error(data.error || `Google Calendar push failed (${res.status})`);
+      }
+      setCalendarFeedback({
+        type: 'success',
+        message: `Added "${reminder.title}" to Google Calendar.`,
+        url: data.url,
+      });
+      setTimeout(() => setCalendarFeedback(null), 7000);
+    } catch (err) {
+      setCalendarFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Could not push to Google Calendar.',
+      });
+    } finally {
+      setPushingCalendarId(null);
+    }
+  };
+
   // Filtered view
   const filteredReminders = useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
@@ -287,6 +330,37 @@ export function Reminders() {
         </div>
       )}
 
+      {/* Google Calendar Push Feedback Banner */}
+      {calendarFeedback && (
+        <div
+          className={`mb-4 flex items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
+            calendarFeedback.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+              : 'bg-destructive/10 border-destructive/20 text-destructive'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span>{calendarFeedback.message}</span>
+          </div>
+          {calendarFeedback.type === 'success' && calendarFeedback.url ? (
+            <a
+              href={calendarFeedback.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 font-semibold underline shrink-0"
+            >
+              <span>Open</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          ) : calendarFeedback.type === 'error' ? (
+            <Link to="/settings" className="font-semibold underline shrink-0">
+              Connect in Settings →
+            </Link>
+          ) : null}
+        </div>
+      )}
+
       {/* Filter Tabs */}
       <div className="mb-4">
         <FilterTabs activeFilter={filter} onFilterChange={setFilter} reminders={reminders} />
@@ -307,6 +381,8 @@ export function Reminders() {
           onToggleImportant={handleToggleImportant}
           onDelete={handleDelete}
           onEdit={(r) => setEditingReminder(r)}
+          onPushToCalendar={handlePushToCalendar}
+          pushingCalendarId={pushingCalendarId}
         />
       </div>
 

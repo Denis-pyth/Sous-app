@@ -5,6 +5,7 @@ import { getAIProvider } from './services/ai/index.js';
 import { pushToNotion } from './services/integrations/notion.js';
 import { pushToJira } from './services/integrations/jira.js';
 import { pushToSlack } from './services/integrations/slack.js';
+import { pushToGoogleCalendar } from './services/integrations/googleCalendar.js';
 import { createAuthMiddleware } from './auth.js';
 import workLogsRouter from './routes/workLogs.js';
 import remindersRouter from './routes/reminders.js';
@@ -20,6 +21,10 @@ import jiraOAuthRouter, {
   getValidJiraConnection,
   type JiraConnectionMetadata,
 } from './routes/jiraOAuth.js';
+import googleCalendarOAuthRouter, {
+  getValidGoogleCalendarConnection,
+  type GoogleCalendarConnectionMetadata,
+} from './routes/googleCalendarOAuth.js';
 import { resolveActiveUserId } from './middleware/userContext.js';
 import type { CaptureRequest, CaptureResponse, TranscribeAudioRequest } from './contracts/index.js';
 
@@ -132,10 +137,11 @@ app.post('/api/work-logs/generate-review', async (req, res) => {
 // Live Integrations (Notion & Jira Dispatchers)
 // -----------------------------------------------------------------------------
 
-// Multi-tenant OAuth routes (Slack, Notion, Jira Cloud)
+// Multi-tenant OAuth routes (Slack, Notion, Jira Cloud, Google Calendar)
 app.use('/api/integrations/slack', slackOAuthRouter);
 app.use('/api/integrations/notion', notionOAuthRouter);
 app.use('/api/integrations/jira', jiraOAuthRouter);
+app.use('/api/integrations/google-calendar', googleCalendarOAuthRouter);
 
 app.get('/api/integrations/status', (req, res) => {
   res.json({
@@ -159,7 +165,62 @@ app.get('/api/integrations/status', (req, res) => {
       (process.env.SLACK_CLIENT_ID || process.env.AUTH_SLACK_ID) &&
         (process.env.SLACK_CLIENT_SECRET || process.env.AUTH_SLACK_SECRET)
     ),
+    googleCalendarOAuthConfigured: Boolean(
+      (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.AUTH_GOOGLE_ID) &&
+        (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET)
+    ),
   });
+});
+
+app.post('/api/integrations/google-calendar/push', async (req, res) => {
+  try {
+    const { title, notes, dueDate, dueTime, timeZone, items } = req.body;
+    const userId = await resolveActiveUserId(req);
+    const conn = await getValidGoogleCalendarConnection(userId);
+    if (!conn?.accessToken) {
+      return res.status(400).json({
+        error: 'Google Calendar is not connected yet. Click "Connect Google Calendar" in Settings.',
+      });
+    }
+    const meta = (conn.metadata || {}) as GoogleCalendarConnectionMetadata;
+
+    if (Array.isArray(items) && items.length > 0) {
+      const created = [];
+      for (const item of items) {
+        if (!item?.title) continue;
+        const result = await pushToGoogleCalendar({
+          accessToken: conn.accessToken,
+          calendarId: meta.calendarId || 'primary',
+          title: item.title,
+          notes: item.notes,
+          dueDate: item.dueDate || item.due_date,
+          dueTime: item.dueTime || item.due_time,
+          timeZone,
+        });
+        created.push(result);
+      }
+      return res.json({ success: true, count: created.length, events: created });
+    }
+
+    if (!title) {
+      return res.status(400).json({ error: 'Event title is required to push to Google Calendar.' });
+    }
+
+    const result = await pushToGoogleCalendar({
+      accessToken: conn.accessToken,
+      calendarId: meta.calendarId || 'primary',
+      title,
+      notes,
+      dueDate,
+      dueTime,
+      timeZone,
+    });
+    return res.json(result);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to push to Google Calendar';
+    console.error('[POST /api/integrations/google-calendar/push] Error:', message);
+    return res.status(500).json({ error: message });
+  }
 });
 
 app.post('/api/integrations/slack/push', async (req, res) => {

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+export const MAX_VOICE_SECONDS = 60;
 
 export type VoiceState = 'idle' | 'recording' | 'transcribing';
 
@@ -41,6 +42,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const speechRecRef = useRef<any>(null);
+  const stopRef = useRef<() => void>(() => {});
 
   const isSupported =
     typeof window !== 'undefined' &&
@@ -112,7 +114,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     setElapsedSeconds(0);
     setVoiceState('recording');
     timerRef.current = window.setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
+      setElapsedSeconds((s) => {
+        const next = s + 1;
+        if (next >= MAX_VOICE_SECONDS) {
+          stopRef.current();
+        }
+        return next;
+      });
     }, 1000);
     recognition.start();
   }, [cleanupMedia, onTranscript]);
@@ -180,7 +188,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       setElapsedSeconds(0);
       setVoiceState('recording');
       timerRef.current = window.setInterval(() => {
-        setElapsedSeconds((s) => s + 1);
+        setElapsedSeconds((s) => {
+          const next = s + 1;
+          if (next >= MAX_VOICE_SECONDS) {
+            stopRef.current();
+          }
+          return next;
+        });
       }, 1000);
 
       recorder.start(250);
@@ -214,6 +228,10 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     }
   }, [cleanupMedia]);
 
+  useEffect(() => {
+    stopRef.current = stopRecording;
+  }, [stopRecording]);
+
   const toggleRecording = useCallback(() => {
     if (voiceState === 'recording') {
       stopRecording();
@@ -226,6 +244,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     isSupported,
     voiceState,
     elapsedSeconds,
+    maxSeconds: MAX_VOICE_SECONDS,
     voiceError,
     toggleRecording,
     clearVoiceError: () => setVoiceError(null),

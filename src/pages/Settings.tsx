@@ -15,6 +15,7 @@ import {
   FolderKanban,
   Unlink,
   ShieldCheck,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -49,9 +50,11 @@ export function Settings() {
     slackConnection,
     notionConnection,
     jiraConnection,
+    googleCalendarConnection,
     refreshSlackConnection,
     refreshNotionConnection,
     refreshJiraConnection,
+    refreshGoogleCalendarConnection,
     startSlackOAuth,
     fetchSlackChannels,
     selectSlackChannel,
@@ -64,6 +67,8 @@ export function Settings() {
     fetchJiraProjects,
     selectJiraTarget,
     disconnectJira,
+    startGoogleCalendarOAuth,
+    disconnectGoogleCalendar,
   } = useIntegrationConfig();
 
   const [showSignInModal, setShowSignInModal] = useState(false);
@@ -72,6 +77,7 @@ export function Settings() {
   const [openSlack, setOpenSlack] = useState(false);
   const [openNotion, setOpenNotion] = useState(false);
   const [openJira, setOpenJira] = useState(false);
+  const [openGcal, setOpenGcal] = useState(false);
 
   // Loaded dropdown options
   const [slackChannels, setSlackChannels] = useState<SlackChannelOption[]>([]);
@@ -87,14 +93,16 @@ export function Settings() {
   const [slackBanner, setSlackBanner] = useState<string | null>(null);
   const [notionBanner, setNotionBanner] = useState<string | null>(null);
   const [jiraBanner, setJiraBanner] = useState<string | null>(null);
+  const [gcalBanner, setGcalBanner] = useState<string | null>(null);
 
-  // Handle OAuth callback query parameters (?slack=..., ?notion=..., ?jira=...)
+  // Handle OAuth callback query parameters (?slack=..., ?notion=..., ?jira=..., ?gcal=...)
   useEffect(() => {
     const slackParam = searchParams.get('slack');
     const notionParam = searchParams.get('notion');
     const jiraParam = searchParams.get('jira');
+    const gcalParam = searchParams.get('gcal');
 
-    if (!slackParam && !notionParam && !jiraParam) return;
+    if (!slackParam && !notionParam && !jiraParam && !gcalParam) return;
 
     if (slackParam) {
       setOpenSlack(true);
@@ -114,6 +122,12 @@ export function Settings() {
       if (jiraParam === 'connected') refreshJiraConnection();
       searchParams.delete('jira');
     }
+    if (gcalParam) {
+      setOpenGcal(true);
+      setGcalBanner(formatOAuthNotice('Google Calendar', gcalParam));
+      if (gcalParam === 'connected') refreshGoogleCalendarConnection();
+      searchParams.delete('gcal');
+    }
 
     setSearchParams(searchParams, { replace: true });
   }, [
@@ -122,6 +136,7 @@ export function Settings() {
     refreshSlackConnection,
     refreshNotionConnection,
     refreshJiraConnection,
+    refreshGoogleCalendarConnection,
   ]);
 
   // Load Slack channels when expanded & connected
@@ -182,7 +197,7 @@ export function Settings() {
           Settings
         </h1>
         <p className="text-[14px] text-foreground-muted">
-          Connect your Slack, Notion, and Jira Cloud accounts in one click — no manual tokens needed.
+          Connect your Slack, Notion, Jira Cloud, and Google Calendar accounts in one click — no manual tokens needed.
         </p>
       </header>
 
@@ -467,7 +482,7 @@ export function Settings() {
           </div>
 
           {/* 3. Jira Cloud */}
-          <div>
+          <div className="border-b border-border">
             <button
               type="button"
               onClick={() => setOpenJira(!openJira)}
@@ -608,6 +623,85 @@ export function Settings() {
                     >
                       <Briefcase className="w-3.5 h-3.5" />
                       <span>Connect Jira Cloud</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Google Calendar */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setOpenGcal(!openGcal)}
+              className="flex items-center gap-3 w-full px-4 py-3.5 text-left hover:bg-surface-elevated/50 transition-colors cursor-pointer"
+            >
+              <Calendar className="w-4 h-4 text-foreground-muted shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-medium text-foreground">Google Calendar</p>
+                  <span
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                      googleCalendarConnection.connected
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        : 'bg-surface-elevated text-foreground-muted border-border'
+                    }`}
+                  >
+                    {googleCalendarConnection.connected
+                      ? `Connected${googleCalendarConnection.email ? ` · ${googleCalendarConnection.email}` : ''}`
+                      : 'Not Connected'}
+                  </span>
+                </div>
+                <p className="text-xs text-foreground-muted mt-0.5">
+                  Push reminders and extracted next steps directly onto your Google Calendar.
+                </p>
+              </div>
+              {openGcal ? (
+                <ChevronUp className="w-4 h-4 text-foreground-muted" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-foreground-muted" />
+              )}
+            </button>
+
+            {openGcal && (
+              <div className="px-4 pb-4 pt-3 space-y-3 bg-surface-elevated/30 border-t border-border/50">
+                {gcalBanner && (
+                  <div className="px-3 py-2 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary">
+                    {gcalBanner}
+                  </div>
+                )}
+
+                {googleCalendarConnection.connected ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <div className="flex items-center gap-2 text-xs text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>
+                        Connected to{' '}
+                        <strong>{googleCalendarConnection.email || 'Primary Google Calendar'}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={disconnectGoogleCalendar}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-foreground-muted hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                    >
+                      <Unlink className="w-3 h-3" />
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-foreground-muted">
+                      Connect Google Calendar in one click so reminders sync to your schedule automatically.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={startGoogleCalendarOAuth}
+                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Connect Google Calendar</span>
                     </button>
                   </div>
                 )}

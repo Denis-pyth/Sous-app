@@ -1,21 +1,30 @@
 import { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { ListTodo, Check, Plus, Calendar } from 'lucide-react';
 import type { TodoItem } from '../types';
 
 interface ExtractedTodoListProps {
   todos: TodoItem[];
   onAddSelectedToReminders: (selected: TodoItem[]) => void;
+  onPushSelectedToCalendar?: (selected: TodoItem[]) => void;
   isAdding: boolean;
   isDone: boolean;
   error?: string | null;
+  isPushingCalendar?: boolean;
+  isCalendarDone?: boolean;
+  calendarError?: string | null;
 }
 
 export function ExtractedTodoList({
   todos,
   onAddSelectedToReminders,
+  onPushSelectedToCalendar,
   isAdding,
   isDone,
   error,
+  isPushingCalendar,
+  isCalendarDone,
+  calendarError,
 }: ExtractedTodoListProps) {
   // Pre-select all todos initially
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
@@ -113,25 +122,54 @@ export function ExtractedTodoList({
       </div>
 
       {/* Footer Action */}
-      <div className="px-4 py-3 bg-surface-elevated/30 border-t border-border flex items-center justify-between">
+      <div className="px-4 py-3 bg-surface-elevated/30 border-t border-border flex flex-wrap items-center justify-between gap-2">
         <span className="text-[12px] text-foreground-muted">
           {selectedIndices.size} of {todos.length} selected
         </span>
 
-        <button
-          type="button"
-          onClick={() => onAddSelectedToReminders(selectedTodos)}
-          disabled={selectedIndices.size === 0 || isAdding || isDone}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {isDone ? 'Added to Reminders ✓' : isAdding ? 'Adding…' : 'Add to Reminders'}
-        </button>
+        <div className="flex items-center gap-2">
+          {onPushSelectedToCalendar && (
+            <button
+              type="button"
+              onClick={() => onPushSelectedToCalendar(selectedTodos)}
+              disabled={selectedIndices.size === 0 || isPushingCalendar || isCalendarDone}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-foreground text-[12px] font-medium transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              title="Add selected next steps to Google Calendar"
+            >
+              <Calendar className="w-3.5 h-3.5 text-foreground-muted" />
+              <span>
+                {isCalendarDone
+                  ? 'Added to Calendar ✓'
+                  : isPushingCalendar
+                  ? 'Syncing…'
+                  : 'Google Calendar'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onAddSelectedToReminders(selectedTodos)}
+            disabled={selectedIndices.size === 0 || isAdding || isDone}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {isDone ? 'Added to Reminders ✓' : isAdding ? 'Adding…' : 'Add to Reminders'}
+          </button>
+        </div>
       </div>
 
-      {error && (
-        <div className="px-4 py-2 bg-destructive/10 text-destructive text-xs border-t border-destructive/20">
-          {error}
+      {(error || calendarError) && (
+        <div className="px-4 py-2 bg-destructive/10 text-destructive text-xs border-t border-destructive/20 space-y-1">
+          {error && <p>{error}</p>}
+          {calendarError && (
+            <p>
+              <strong>Google Calendar:</strong> {calendarError}{' '}
+              <Link to="/settings" className="underline font-semibold ml-1">
+                Connect in Settings →
+              </Link>
+            </p>
+          )}
         </div>
       )}
     </div>

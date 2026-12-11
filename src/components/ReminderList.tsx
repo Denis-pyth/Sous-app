@@ -10,6 +10,8 @@ interface ReminderListProps {
   onToggleImportant: (id: string, important: boolean) => void;
   onDelete: (id: string) => void;
   onEdit: (reminder: Reminder) => void;
+  onPushToCalendar?: (reminder: Reminder) => void;
+  pushingCalendarId?: string | null;
 }
 
 function getEmptyMessage(filter: ReminderFilterKey): { title: string; subtitle: string } {
@@ -50,6 +52,8 @@ export function ReminderList({
   onToggleImportant,
   onDelete,
   onEdit,
+  onPushToCalendar,
+  pushingCalendarId,
 }: ReminderListProps) {
   if (loading) {
     return (
@@ -88,6 +92,8 @@ export function ReminderList({
           onToggleImportant={onToggleImportant}
           onDelete={onDelete}
           onEdit={onEdit}
+          onPushToCalendar={onPushToCalendar}
+          isPushingCalendar={pushingCalendarId === reminder.id}
         />
       ))}
     </div>

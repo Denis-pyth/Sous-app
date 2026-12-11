@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { ArrowRight, Loader2, CheckCircle2, RotateCcw, AlertCircle, Mic, Square } from 'lucide-react';
+import { ArrowRight, Loader2, CheckCircle2, RotateCcw, AlertCircle, Mic, Square, Zap } from 'lucide-react';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import type { StandupFormat } from '../../../types/contracts';
 
@@ -8,7 +8,9 @@ interface BraindumpEditorProps {
   onChange: (val: string) => void;
   format: StandupFormat;
   onFormatChange: (fmt: StandupFormat) => void;
-  onProcess: () => void;
+  autoCompileVoice: boolean;
+  onAutoCompileVoiceChange: (enabled: boolean) => void;
+  onProcess: (overrideText?: string) => void;
   onClear: () => void;
   isProcessing: boolean;
   saveStatus: 'saved' | 'saving' | 'idle';
@@ -35,6 +37,8 @@ export function BraindumpEditor({
   onChange,
   format,
   onFormatChange,
+  autoCompileVoice,
+  onAutoCompileVoiceChange,
   onProcess,
   onClear,
   isProcessing,
@@ -45,24 +49,28 @@ export function BraindumpEditor({
 }: BraindumpEditorProps) {
   const handleVoiceTranscript = useCallback(
     (transcript: string) => {
-      if (!value.trim()) {
-        onChange(transcript);
-      } else {
-        onChange(`${value.trimEnd()}\n${transcript}`);
+      const nextText = !value.trim()
+        ? transcript
+        : `${value.trimEnd()}\n${transcript}`;
+      onChange(nextText);
+      if (autoCompileVoice && nextText.trim()) {
+        onProcess(nextText);
       }
     },
-    [value, onChange]
+    [value, onChange, autoCompileVoice, onProcess]
   );
 
   const {
     isSupported: isVoiceSupported,
     voiceState,
     elapsedSeconds,
+    maxSeconds,
     voiceError,
     toggleRecording,
   } = useVoiceDictation(handleVoiceTranscript);
 
   const formattedTimer = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, '0')}`;
+  const recordingProgressPct = Math.min(100, Math.round((elapsedSeconds / maxSeconds) * 100));
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -133,40 +141,58 @@ export function BraindumpEditor({
 
           <div className="flex items-center gap-2">
             {isVoiceSupported && (
-              <button
-                type="button"
-                onClick={toggleRecording}
-                disabled={isProcessing || voiceState === 'transcribing'}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-all cursor-pointer disabled:opacity-40 ${
-                  voiceState === 'recording'
-                    ? 'bg-destructive/15 border-destructive/40 text-destructive animate-pulse'
-                    : voiceState === 'transcribing'
-                    ? 'bg-primary/10 border-primary/30 text-primary'
-                    : 'bg-surface-elevated border-border text-foreground-muted hover:text-foreground'
-                }`}
-                title={
-                  voiceState === 'recording'
-                    ? 'Stop voice recording and transcribe with Gemini'
-                    : 'Record a voice braindump'
-                }
-              >
-                {voiceState === 'recording' ? (
-                  <>
-                    <Square className="w-3 h-3 fill-current" />
-                    <span className="font-mono">Stop {formattedTimer}</span>
-                  </>
-                ) : voiceState === 'transcribing' ? (
-                  <>
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Transcribing…</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="w-3 h-3" />
-                    <span>Voice</span>
-                  </>
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onAutoCompileVoiceChange(!autoCompileVoice)}
+                  disabled={isProcessing || voiceState === 'recording'}
+                  className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer disabled:opacity-40 ${
+                    autoCompileVoice
+                      ? 'bg-primary/10 border-primary/30 text-primary'
+                      : 'bg-transparent border-transparent text-foreground-muted hover:text-foreground'
+                  }`}
+                  title="Automatically compile standup right after voice transcription finishes"
+                >
+                  <Zap className="w-3 h-3" />
+                  <span>Auto-compile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleRecording}
+                  disabled={isProcessing || voiceState === 'transcribing'}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-all cursor-pointer disabled:opacity-40 ${
+                    voiceState === 'recording'
+                      ? 'bg-destructive/15 border-destructive/40 text-destructive animate-pulse'
+                      : voiceState === 'transcribing'
+                      ? 'bg-primary/10 border-primary/30 text-primary'
+                      : 'bg-surface-elevated border-border text-foreground-muted hover:text-foreground'
+                  }`}
+                  title={
+                    voiceState === 'recording'
+                      ? 'Stop voice recording and transcribe with Gemini (max 60s)'
+                      : 'Record up to 60s voice braindump'
+                  }
+                >
+                  {voiceState === 'recording' ? (
+                    <>
+                      <Square className="w-3 h-3 fill-current" />
+                      <span className="font-mono">
+                        Stop {formattedTimer} / 1:00
+                      </span>
+                    </>
+                  ) : voiceState === 'transcribing' ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Transcribing…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3 h-3" />
+                      <span>Voice</span>
+                    </>
+                  )}
+                </button>
+              </>
             )}
             {value.trim() && (
               <button
@@ -185,6 +211,16 @@ export function BraindumpEditor({
             </span>
           </div>
         </div>
+
+        {/* 60-second recording progress bar */}
+        {voiceState === 'recording' && (
+          <div className="h-0.5 w-full bg-border/40 overflow-hidden rounded-b-xl">
+            <div
+              className="h-full bg-destructive transition-all duration-1000 ease-linear"
+              style={{ width: `${recordingProgressPct}%` }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Quick Starters across professions */}
@@ -243,7 +279,7 @@ export function BraindumpEditor({
       {/* Primary Action Button */}
       <button
         type="button"
-        onClick={onProcess}
+        onClick={() => onProcess()}
         disabled={isProcessing || !value.trim()}
         className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-all duration-150 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs"
       >

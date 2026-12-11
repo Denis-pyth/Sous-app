@@ -54,6 +54,14 @@ export interface JiraConnectionInfo {
   dbOffline?: boolean;
 }
 
+export interface GoogleCalendarConnectionInfo {
+  oauthConfigured: boolean;
+  connected: boolean;
+  email: string | null;
+  calendarId: string;
+  dbOffline?: boolean;
+}
+
 export function useIntegrationConfig() {
   const [serverStatus, setServerStatus] = useState({
     notionConfigured: false,
@@ -62,6 +70,7 @@ export function useIntegrationConfig() {
     jiraOAuthConfigured: false,
     slackConfigured: false,
     slackOAuthConfigured: false,
+    googleCalendarOAuthConfigured: false,
   });
 
   const [slackConnection, setSlackConnection] = useState<SlackConnectionInfo>({
@@ -90,6 +99,14 @@ export function useIntegrationConfig() {
     projectName: null,
     sites: [],
   });
+
+  const [googleCalendarConnection, setGoogleCalendarConnection] =
+    useState<GoogleCalendarConnectionInfo>({
+      oauthConfigured: false,
+      connected: false,
+      email: null,
+      calendarId: 'primary',
+    });
 
   const refreshSlackConnection = useCallback(async () => {
     try {
@@ -130,6 +147,19 @@ export function useIntegrationConfig() {
     }
   }, []);
 
+  const refreshGoogleCalendarConnection = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/integrations/google-calendar/connection`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        setGoogleCalendarConnection((await res.json()) as GoogleCalendarConnectionInfo);
+      }
+    } catch {
+      // server offline
+    }
+  }, []);
+
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/integrations/status`)
       .then((res) => (res.ok ? res.json() : null))
@@ -141,7 +171,13 @@ export function useIntegrationConfig() {
     refreshSlackConnection();
     refreshNotionConnection();
     refreshJiraConnection();
-  }, [refreshSlackConnection, refreshNotionConnection, refreshJiraConnection]);
+    refreshGoogleCalendarConnection();
+  }, [
+    refreshSlackConnection,
+    refreshNotionConnection,
+    refreshJiraConnection,
+    refreshGoogleCalendarConnection,
+  ]);
 
   // --- Slack actions ---
   const startSlackOAuth = useCallback(() => {
@@ -285,14 +321,35 @@ export function useIntegrationConfig() {
     }
   }, []);
 
+  // --- Google Calendar actions ---
+  const startGoogleCalendarOAuth = useCallback(() => {
+    window.location.href = `${API_BASE_URL}/api/integrations/google-calendar/connect`;
+  }, []);
+
+  const disconnectGoogleCalendar = useCallback(async () => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/google-calendar/disconnect`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setGoogleCalendarConnection((prev) => ({
+        ...prev,
+        connected: false,
+        email: null,
+      }));
+    }
+  }, []);
+
   return {
     serverStatus,
     slackConnection,
     notionConnection,
     jiraConnection,
+    googleCalendarConnection,
     refreshSlackConnection,
     refreshNotionConnection,
     refreshJiraConnection,
+    refreshGoogleCalendarConnection,
     startSlackOAuth,
     fetchSlackChannels,
     selectSlackChannel,
@@ -305,8 +362,11 @@ export function useIntegrationConfig() {
     fetchJiraProjects,
     selectJiraTarget,
     disconnectJira,
+    startGoogleCalendarOAuth,
+    disconnectGoogleCalendar,
     isSlackReady: slackConnection.connected || serverStatus.slackConfigured,
     isNotionReady: notionConnection.connected || serverStatus.notionConfigured,
     isJiraReady: jiraConnection.connected || serverStatus.jiraConfigured,
+    isGoogleCalendarReady: googleCalendarConnection.connected,
   };
 }
