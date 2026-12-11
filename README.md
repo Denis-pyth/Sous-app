@@ -66,7 +66,8 @@ npm run dev              # Starts Vite on http://localhost:5173
 - [x] Phase 2: Interactive Reminders & automatic roll-in to daily evidence
 - [x] Phase 3: 1-Click push to Jira & Notion + PostgreSQL CRUD sync
 - [x] Phase 4: Hands-free voice note braindump (Gemini 2.5 Flash audio transcription), standup format presets & multi-tenant Slack OAuth + channel picker
-- [ ] Phase 5: Production deployment, final branding polish & multi-tenant Notion/Jira OAuth
+- [x] Phase 5A: 1-click multi-tenant OAuth for Notion (database picker) & Jira Cloud (Atlassian 3LO with automatic refresh token rotation) + AES-256-GCM token encryption
+- [ ] Phase 5B/5C: Google Calendar OAuth (push reminders → Calendar), Voice 60s cap/auto-compile, final brand polish & production deployment
 
 ---
 

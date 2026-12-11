@@ -106,8 +106,16 @@ Sous-app/
   - `useVoiceDictation` (`MediaRecorder` → `POST /api/capture/transcribe` via Gemini 2.5 Flash multimodal audio, with automatic Web Speech API fallback) + standup format presets.
   - *Remaining polish on Phase 4:* Enforce 60s recording cap/indicator and optional 1-click "Record → Auto-Compile Standup" flow.
 
-### Next Up — Phase 5: Multi-Tenant Notion & Jira OAuth + Live Verification & Ship
-- [ ] **Multi-Tenant Notion OAuth (Public Integration):** `GET /api/integrations/notion/connect` + `/callback`, encrypted per-user token storage in `integration_connections`, database picker (`POST /v1/search`), and 1-click "Connect Notion" in Settings (keeping manual token under Advanced).
-- [ ] **Multi-Tenant Jira Cloud (Atlassian 3LO) OAuth:** `GET /api/integrations/jira/connect` + `/callback` with refresh token rotation (`offline_access`), accessible-resources site/project picker, and 1-click "Connect Jira" in Settings (keeping manual API token under Advanced).
-- [ ] **Phase 4 Voice Polish:** 60-second recording cap/progress indicator + optional 1-click "Voice → Auto-Compile Standup".
-- [ ] **Live E2E Dogfooding & Production Deployment:** Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`) and Gemini API key; finish remaining Sous → Logit branding cleanup (`package.json`, `BragDocumentModal`, `AuthGate`); deploy to production (Vercel + Render/Railway + managed Postgres).
+- [x] **Phase 5A — Multi-Tenant Notion & Jira Cloud OAuth + Clean 1-Click Settings:**
+  - Shared HMAC CSRF state utility (`server/src/utils/oauthState.ts`) used across Slack, Notion, and Jira.
+  - Notion Public Integration OAuth (`server/src/routes/notionOAuth.ts`: `/connect`, `/callback`, `/connection`, `/databases`, `/database`, `/disconnect`, encrypted per-user token storage, auto-selected database).
+  - Jira Cloud (Atlassian 3LO) OAuth (`server/src/routes/jiraOAuth.ts`: `/connect`, `/callback` with `offline_access` automatic refresh token rotation, site/project picker, OAuth Bearer `pushToJira`).
+  - Clean 1-click Settings UI across Slack, Notion, and Jira (all manual API token/webhook forms removed from Settings; zero client-side secrets in `localStorage`).
+
+### Next Up — Phase 5B & 5C: Google Calendar OAuth, Voice Polish & Ship
+- [ ] **Phase 5B — Multi-Tenant Google Calendar OAuth (Push Reminders → Calendar) + Voice Polish:**
+  - Google Calendar OAuth (`GET /api/integrations/google-calendar/connect` + `/callback`, `calendar.events` scope, encrypted `access_token` + `refresh_token` rotation in `integration_connections`).
+  - 1-click "Connect Google Calendar" in Settings + 1-click "Push to Google Calendar" on Reminders and extracted next steps.
+  - Phase 4 Voice Polish: 60-second recording cap/progress indicator + optional 1-click "Voice → Auto-Compile Standup".
+- [ ] **Phase 5C — Live E2E Dogfooding & Production Deployment:**
+  - Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`) and Gemini API key; finish remaining Sous → Logit branding cleanup (`package.json`, `BragDocumentModal`, `AuthGate`); deploy to production (Vercel + Render/Railway + managed Postgres).

@@ -100,7 +100,7 @@ export async function pushToNotion(payload: NotionPushPayload): Promise<NotionPu
 
   if (!token || !databaseId) {
     throw new Error(
-      'Notion credentials are missing. Add your Notion Integration Token and Database ID in Settings or server/.env.'
+      'Notion is not connected yet. Click "Connect Notion" in Settings and choose a target database.'
     );
   }
 

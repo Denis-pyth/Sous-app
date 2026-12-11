@@ -1,6 +1,13 @@
 export interface JiraPushPayload {
   title: string;
   content: string;
+  /** Multi-tenant Atlassian OAuth 3LO Bearer token (preferred) */
+  accessToken?: string;
+  /** Atlassian Cloud Site ID for OAuth API calls */
+  cloudId?: string;
+  /** Atlassian Site URL for clickable browse links */
+  siteUrl?: string;
+  /** Legacy / .env Basic Auth fallback */
   domain?: string;
   email?: string;
   apiToken?: string;
@@ -85,16 +92,59 @@ function markdownToAdf(markdown: string) {
 
 /**
  * Creates a Jira issue in the specified project using Jira Cloud REST API v3.
+ * Priority:
+ * 1. User's connected Atlassian OAuth 3LO Bearer token + cloudId
+ * 2. Server-level Basic Auth (.env fallback)
  */
 export async function pushToJira(payload: JiraPushPayload): Promise<JiraPushResult> {
+  const projectKey = payload.projectKey?.trim() || process.env.JIRA_PROJECT_KEY?.trim();
+
+  // 1. Multi-tenant Atlassian OAuth 3LO path
+  if (payload.accessToken && payload.cloudId) {
+    if (!projectKey) {
+      throw new Error('Select a target Jira project in Settings → Jira Cloud before pushing.');
+    }
+
+    const endpoint = `https://api.atlassian.com/ex/jira/${payload.cloudId}/rest/api/3/issue`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${payload.accessToken}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fields: {
+          project: { key: projectKey.toUpperCase() },
+          summary: payload.title.slice(0, 250),
+          issuetype: { name: 'Task' },
+          description: markdownToAdf(payload.content),
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Jira API error (${response.status}): ${errText || response.statusText}`);
+    }
+
+    const created = (await response.json()) as { id: string; key: string };
+    const cleanSite = (payload.siteUrl || '').replace(/\/+$/, '');
+    return {
+      success: true,
+      issueKey: created.key,
+      url: cleanSite ? `${cleanSite}/browse/${created.key}` : `https://atlassian.net/browse/${created.key}`,
+    };
+  }
+
+  // 2. Server .env Basic Auth fallback
   const rawDomain = payload.domain?.trim() || process.env.JIRA_DOMAIN?.trim();
   const email = payload.email?.trim() || process.env.JIRA_EMAIL?.trim();
   const apiToken = payload.apiToken?.trim() || process.env.JIRA_API_TOKEN?.trim();
-  const projectKey = payload.projectKey?.trim() || process.env.JIRA_PROJECT_KEY?.trim();
 
   if (!rawDomain || !email || !apiToken || !projectKey) {
     throw new Error(
-      'Jira credentials are missing. Configure Domain, Email, API Token, and Project Key in Settings or server/.env.'
+      'Jira Cloud is not connected yet. Click "Connect Jira Cloud" in Settings to link your workspace.'
     );
   }
 

@@ -12,6 +12,14 @@ import slackOAuthRouter, {
   getUserSlackConnection,
   type SlackConnectionMetadata,
 } from './routes/slackOAuth.js';
+import notionOAuthRouter, {
+  getUserNotionConnection,
+  type NotionConnectionMetadata,
+} from './routes/notionOAuth.js';
+import jiraOAuthRouter, {
+  getValidJiraConnection,
+  type JiraConnectionMetadata,
+} from './routes/jiraOAuth.js';
 import { resolveActiveUserId } from './middleware/userContext.js';
 import type { CaptureRequest, CaptureResponse, TranscribeAudioRequest } from './contracts/index.js';
 
@@ -124,17 +132,27 @@ app.post('/api/work-logs/generate-review', async (req, res) => {
 // Live Integrations (Notion & Jira Dispatchers)
 // -----------------------------------------------------------------------------
 
-// Multi-tenant Slack OAuth routes (/connect, /callback, /connection, /channels, /channel, /disconnect)
+// Multi-tenant OAuth routes (Slack, Notion, Jira Cloud)
 app.use('/api/integrations/slack', slackOAuthRouter);
+app.use('/api/integrations/notion', notionOAuthRouter);
+app.use('/api/integrations/jira', jiraOAuthRouter);
 
 app.get('/api/integrations/status', (req, res) => {
   res.json({
     notionConfigured: Boolean(process.env.NOTION_API_KEY && process.env.NOTION_DATABASE_ID),
+    notionOAuthConfigured: Boolean(
+      (process.env.NOTION_CLIENT_ID || process.env.AUTH_NOTION_ID) &&
+        (process.env.NOTION_CLIENT_SECRET || process.env.AUTH_NOTION_SECRET)
+    ),
     jiraConfigured: Boolean(
       process.env.JIRA_DOMAIN &&
         process.env.JIRA_EMAIL &&
         process.env.JIRA_API_TOKEN &&
         process.env.JIRA_PROJECT_KEY
+    ),
+    jiraOAuthConfigured: Boolean(
+      (process.env.JIRA_CLIENT_ID || process.env.AUTH_ATLASSIAN_ID) &&
+        (process.env.JIRA_CLIENT_SECRET || process.env.AUTH_ATLASSIAN_SECRET)
     ),
     slackConfigured: Boolean(process.env.SLACK_WEBHOOK_URL),
     slackOAuthConfigured: Boolean(
@@ -190,7 +208,29 @@ app.post('/api/integrations/notion/push', async (req, res) => {
     if (!title || !content) {
       return res.status(400).json({ error: 'Title and content are required to push to Notion.' });
     }
-    const result = await pushToNotion({ title, content, apiKey, databaseId });
+
+    // Look up the active user's encrypted Notion OAuth connection first (multi-tenant)
+    let oauthToken: string | undefined;
+    let savedDatabaseId: string | undefined;
+
+    try {
+      const userId = await resolveActiveUserId(req);
+      const conn = await getUserNotionConnection(userId);
+      if (conn) {
+        const meta = (conn.metadata || {}) as NotionConnectionMetadata;
+        oauthToken = conn.accessToken || undefined;
+        savedDatabaseId = meta.databaseId || undefined;
+      }
+    } catch {
+      // DB offline or no OAuth connection — fall back to env/provided credentials
+    }
+
+    const result = await pushToNotion({
+      title,
+      content,
+      apiKey: oauthToken || apiKey,
+      databaseId: databaseId || savedDatabaseId,
+    });
     res.json(result);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to push to Notion';
@@ -205,7 +245,38 @@ app.post('/api/integrations/jira/push', async (req, res) => {
     if (!title || !content) {
       return res.status(400).json({ error: 'Title and content are required to create a Jira issue.' });
     }
-    const result = await pushToJira({ title, content, domain, email, apiToken, projectKey });
+
+    // Look up the active user's encrypted Jira OAuth connection (auto-refreshes if near expiry)
+    let accessToken: string | undefined;
+    let cloudId: string | undefined;
+    let siteUrl: string | undefined;
+    let savedProjectKey: string | undefined;
+
+    try {
+      const userId = await resolveActiveUserId(req);
+      const conn = await getValidJiraConnection(userId);
+      if (conn) {
+        const meta = (conn.metadata || {}) as JiraConnectionMetadata;
+        accessToken = conn.accessToken || undefined;
+        cloudId = meta.cloudId || undefined;
+        siteUrl = meta.siteUrl || undefined;
+        savedProjectKey = meta.projectKey || undefined;
+      }
+    } catch {
+      // DB offline or no OAuth connection — fall back to env/provided credentials
+    }
+
+    const result = await pushToJira({
+      title,
+      content,
+      accessToken,
+      cloudId,
+      siteUrl,
+      domain,
+      email,
+      apiToken,
+      projectKey: projectKey || savedProjectKey,
+    });
     res.json(result);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to push to Jira';

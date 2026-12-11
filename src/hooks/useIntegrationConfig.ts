@@ -1,17 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 
-const CONFIG_STORAGE_KEY = 'logit_integration_config';
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-
-export interface IntegrationConfig {
-  notionApiKey: string;
-  notionDatabaseId: string;
-  jiraDomain: string;
-  jiraEmail: string;
-  jiraApiToken: string;
-  jiraProjectKey: string;
-  slackWebhookUrl: string;
-}
 
 export interface SlackConnectionInfo {
   oauthConfigured: boolean;
@@ -28,37 +17,49 @@ export interface SlackChannelOption {
   isPrivate: boolean;
 }
 
-const DEFAULT_CONFIG: IntegrationConfig = {
-  notionApiKey: '',
-  notionDatabaseId: '',
-  jiraDomain: '',
-  jiraEmail: '',
-  jiraApiToken: '',
-  jiraProjectKey: '',
-  slackWebhookUrl: '',
-};
+export interface NotionConnectionInfo {
+  oauthConfigured: boolean;
+  connected: boolean;
+  workspaceName: string | null;
+  databaseId: string | null;
+  databaseName: string | null;
+  dbOffline?: boolean;
+}
+
+export interface NotionDatabaseOption {
+  id: string;
+  title: string;
+}
+
+export interface JiraSiteOption {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export interface JiraProjectOption {
+  key: string;
+  name: string;
+}
+
+export interface JiraConnectionInfo {
+  oauthConfigured: boolean;
+  connected: boolean;
+  cloudId: string | null;
+  siteName: string | null;
+  siteUrl: string | null;
+  projectKey: string | null;
+  projectName: string | null;
+  sites: JiraSiteOption[];
+  dbOffline?: boolean;
+}
 
 export function useIntegrationConfig() {
-  const [config, setConfig] = useState<IntegrationConfig>(() => {
-    try {
-      const stored = localStorage.getItem(CONFIG_STORAGE_KEY);
-      if (stored) {
-        return { ...DEFAULT_CONFIG, ...JSON.parse(stored) };
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_CONFIG;
-  });
-
-  const [serverStatus, setServerStatus] = useState<{
-    notionConfigured: boolean;
-    jiraConfigured: boolean;
-    slackConfigured: boolean;
-    slackOAuthConfigured: boolean;
-  }>({
+  const [serverStatus, setServerStatus] = useState({
     notionConfigured: false,
+    notionOAuthConfigured: false,
     jiraConfigured: false,
+    jiraOAuthConfigured: false,
     slackConfigured: false,
     slackOAuthConfigured: false,
   });
@@ -71,14 +72,58 @@ export function useIntegrationConfig() {
     channelName: null,
   });
 
+  const [notionConnection, setNotionConnection] = useState<NotionConnectionInfo>({
+    oauthConfigured: false,
+    connected: false,
+    workspaceName: null,
+    databaseId: null,
+    databaseName: null,
+  });
+
+  const [jiraConnection, setJiraConnection] = useState<JiraConnectionInfo>({
+    oauthConfigured: false,
+    connected: false,
+    cloudId: null,
+    siteName: null,
+    siteUrl: null,
+    projectKey: null,
+    projectName: null,
+    sites: [],
+  });
+
   const refreshSlackConnection = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/integrations/slack/connection`, {
         credentials: 'include',
       });
       if (res.ok) {
-        const data = (await res.json()) as SlackConnectionInfo;
-        setSlackConnection(data);
+        setSlackConnection((await res.json()) as SlackConnectionInfo);
+      }
+    } catch {
+      // server offline
+    }
+  }, []);
+
+  const refreshNotionConnection = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/integrations/notion/connection`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        setNotionConnection((await res.json()) as NotionConnectionInfo);
+      }
+    } catch {
+      // server offline
+    }
+  }, []);
+
+  const refreshJiraConnection = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/integrations/jira/connection`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        setJiraConnection((await res.json()) as JiraConnectionInfo);
       }
     } catch {
       // server offline
@@ -91,23 +136,16 @@ export function useIntegrationConfig() {
       .then((data) => {
         if (data) setServerStatus((prev) => ({ ...prev, ...data }));
       })
-      .catch(() => {
-        // server offline, rely on local config
-      });
+      .catch(() => {});
 
     refreshSlackConnection();
-  }, [refreshSlackConnection]);
+    refreshNotionConnection();
+    refreshJiraConnection();
+  }, [refreshSlackConnection, refreshNotionConnection, refreshJiraConnection]);
 
-  const saveConfig = useCallback((updates: Partial<IntegrationConfig>) => {
-    setConfig((prev) => {
-      const next = { ...prev, ...updates };
-      try {
-        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+  // --- Slack actions ---
+  const startSlackOAuth = useCallback(() => {
+    window.location.href = `${API_BASE_URL}/api/integrations/slack/connect`;
   }, []);
 
   const fetchSlackChannels = useCallback(async (): Promise<SlackChannelOption[]> => {
@@ -148,39 +186,127 @@ export function useIntegrationConfig() {
     }
   }, []);
 
-  const startSlackOAuth = useCallback(() => {
-    window.location.href = `${API_BASE_URL}/api/integrations/slack/connect`;
+  // --- Notion actions ---
+  const startNotionOAuth = useCallback(() => {
+    window.location.href = `${API_BASE_URL}/api/integrations/notion/connect`;
   }, []);
 
-  const isNotionReady =
-    Boolean(config.notionApiKey.trim() && config.notionDatabaseId.trim()) ||
-    serverStatus.notionConfigured;
+  const fetchNotionDatabases = useCallback(async (): Promise<NotionDatabaseOption[]> => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/notion/databases`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { databases?: NotionDatabaseOption[] };
+    return Array.isArray(data.databases) ? data.databases : [];
+  }, []);
 
-  const isJiraReady =
-    Boolean(
-      config.jiraDomain.trim() &&
-        config.jiraEmail.trim() &&
-        config.jiraApiToken.trim() &&
-        config.jiraProjectKey.trim()
-    ) || serverStatus.jiraConfigured;
+  const selectNotionDatabase = useCallback(async (databaseId: string, databaseName: string) => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/notion/database`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ databaseId, databaseName }),
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setNotionConnection((prev) => ({ ...prev, ...updated }));
+    }
+  }, []);
 
-  const isSlackReady =
-    slackConnection.connected ||
-    Boolean(config.slackWebhookUrl.trim()) ||
-    serverStatus.slackConfigured;
+  const disconnectNotion = useCallback(async () => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/notion/disconnect`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setNotionConnection((prev) => ({
+        ...prev,
+        connected: false,
+        workspaceName: null,
+        databaseId: null,
+        databaseName: null,
+      }));
+    }
+  }, []);
+
+  // --- Jira Cloud actions ---
+  const startJiraOAuth = useCallback(() => {
+    window.location.href = `${API_BASE_URL}/api/integrations/jira/connect`;
+  }, []);
+
+  const fetchJiraProjects = useCallback(async (cloudId?: string): Promise<JiraProjectOption[]> => {
+    const qs = cloudId ? `?cloudId=${encodeURIComponent(cloudId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/integrations/jira/projects${qs}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { projects?: JiraProjectOption[] };
+    return Array.isArray(data.projects) ? data.projects : [];
+  }, []);
+
+  const selectJiraTarget = useCallback(
+    async (updates: {
+      cloudId?: string;
+      siteName?: string;
+      siteUrl?: string;
+      projectKey?: string;
+      projectName?: string;
+    }) => {
+      const res = await fetch(`${API_BASE_URL}/api/integrations/jira/project`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(updates),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setJiraConnection((prev) => ({ ...prev, ...updated }));
+      }
+    },
+    []
+  );
+
+  const disconnectJira = useCallback(async () => {
+    const res = await fetch(`${API_BASE_URL}/api/integrations/jira/disconnect`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setJiraConnection((prev) => ({
+        ...prev,
+        connected: false,
+        cloudId: null,
+        siteName: null,
+        siteUrl: null,
+        projectKey: null,
+        projectName: null,
+        sites: [],
+      }));
+    }
+  }, []);
 
   return {
-    config,
-    saveConfig,
     serverStatus,
     slackConnection,
+    notionConnection,
+    jiraConnection,
     refreshSlackConnection,
+    refreshNotionConnection,
+    refreshJiraConnection,
+    startSlackOAuth,
     fetchSlackChannels,
     selectSlackChannel,
     disconnectSlack,
-    startSlackOAuth,
-    isNotionReady,
-    isJiraReady,
-    isSlackReady,
+    startNotionOAuth,
+    fetchNotionDatabases,
+    selectNotionDatabase,
+    disconnectNotion,
+    startJiraOAuth,
+    fetchJiraProjects,
+    selectJiraTarget,
+    disconnectJira,
+    isSlackReady: slackConnection.connected || serverStatus.slackConfigured,
+    isNotionReady: notionConnection.connected || serverStatus.notionConfigured,
+    isJiraReady: jiraConnection.connected || serverStatus.jiraConfigured,
   };
 }

@@ -1,20 +1,9 @@
 import { useState } from 'react';
 import type { TodoItem } from '../types';
-import type { IntegrationConfig } from '../../../hooks/useIntegrationConfig';
 import type { Reminder } from '../../../lib/supabase';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const CONFIG_STORAGE_KEY = 'logit_integration_config';
 const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
-
-function getStoredConfig(): Partial<IntegrationConfig> {
-  try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
 
 export interface DispatchStatus {
   loading: boolean;
@@ -59,15 +48,13 @@ export function useIntegrationDispatch() {
   const pushToNotion = async (title: string, content: string) => {
     setNotionStatus({ loading: true, done: false, error: null, url: null });
     try {
-      const cfg = getStoredConfig();
       const response = await fetch(`${API_BASE_URL}/api/integrations/notion/push`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           title: `${title} — ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
           content,
-          apiKey: cfg.notionApiKey || undefined,
-          databaseId: cfg.notionDatabaseId || undefined,
         }),
       }).catch(() => {
         throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
@@ -89,17 +76,13 @@ export function useIntegrationDispatch() {
   const pushToJira = async (title: string, content: string) => {
     setJiraStatus({ loading: true, done: false, error: null, url: null, issueKey: null });
     try {
-      const cfg = getStoredConfig();
       const response = await fetch(`${API_BASE_URL}/api/integrations/jira/push`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           title: `${title} (${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`,
           content,
-          domain: cfg.jiraDomain || undefined,
-          email: cfg.jiraEmail || undefined,
-          apiToken: cfg.jiraApiToken || undefined,
-          projectKey: cfg.jiraProjectKey || undefined,
         }),
       }).catch(() => {
         throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
@@ -127,7 +110,6 @@ export function useIntegrationDispatch() {
   const pushToSlack = async (title: string, content: string) => {
     setSlackStatus({ loading: true, done: false, error: null });
     try {
-      const cfg = getStoredConfig();
       const response = await fetch(`${API_BASE_URL}/api/integrations/slack/push`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -135,7 +117,6 @@ export function useIntegrationDispatch() {
         body: JSON.stringify({
           title: `${title} — ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
           content,
-          webhookUrl: cfg.slackWebhookUrl || undefined,
         }),
       }).catch(() => {
         throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);

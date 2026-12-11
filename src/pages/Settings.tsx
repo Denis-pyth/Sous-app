@@ -9,128 +9,171 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  KeyRound,
   Send,
   Hash,
+  Database,
+  FolderKanban,
   Unlink,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { useIntegrationConfig, type SlackChannelOption } from '../hooks/useIntegrationConfig';
+import {
+  useIntegrationConfig,
+  type SlackChannelOption,
+  type NotionDatabaseOption,
+  type JiraProjectOption,
+} from '../hooks/useIntegrationConfig';
 import { SignInModal } from '../components/SignInModal';
+
+function formatOAuthNotice(toolName: string, status: string): string {
+  switch (status) {
+    case 'connected':
+      return `${toolName} connected! Pick your target below and you're ready for 1-click pushes.`;
+    case 'signin_required':
+      return `Please sign in first before connecting ${toolName}.`;
+    case 'unconfigured':
+      return `${toolName} OAuth app is not configured on this server yet.`;
+    case 'db_offline':
+      return `Database is currently offline — start PostgreSQL to save your ${toolName} connection.`;
+    case 'cancelled':
+      return `${toolName} connection was cancelled.`;
+    default:
+      return `Could not complete ${toolName} connection. Please try again.`;
+  }
+}
 
 export function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAnonymous, signOut } = useAuth();
   const {
-    config,
-    saveConfig,
-    serverStatus,
     slackConnection,
+    notionConnection,
+    jiraConnection,
     refreshSlackConnection,
+    refreshNotionConnection,
+    refreshJiraConnection,
+    startSlackOAuth,
     fetchSlackChannels,
     selectSlackChannel,
     disconnectSlack,
-    startSlackOAuth,
-    isNotionReady,
-    isJiraReady,
-    isSlackReady,
+    startNotionOAuth,
+    fetchNotionDatabases,
+    selectNotionDatabase,
+    disconnectNotion,
+    startJiraOAuth,
+    fetchJiraProjects,
+    selectJiraTarget,
+    disconnectJira,
   } = useIntegrationConfig();
 
   const [showSignInModal, setShowSignInModal] = useState(false);
 
-  // Accordion states for integration configuration
+  // Accordion states
   const [openSlack, setOpenSlack] = useState(false);
   const [openNotion, setOpenNotion] = useState(false);
   const [openJira, setOpenJira] = useState(false);
 
-  // Local form state for Slack
-  const [slackWebhookUrl, setSlackWebhookUrl] = useState(config.slackWebhookUrl);
-  const [slackSaved, setSlackSaved] = useState(false);
-  const [showAdvancedSlackWebhook, setShowAdvancedSlackWebhook] = useState(false);
+  // Loaded dropdown options
   const [slackChannels, setSlackChannels] = useState<SlackChannelOption[]>([]);
-  const [loadingChannels, setLoadingChannels] = useState(false);
-  const [slackBanner, setSlackBanner] = useState<string | null>(null);
+  const [loadingSlackChannels, setLoadingSlackChannels] = useState(false);
 
-  // Handle OAuth callback query parameter (?slack=connected|unconfigured|cancelled|error|db_offline)
+  const [notionDatabases, setNotionDatabases] = useState<NotionDatabaseOption[]>([]);
+  const [loadingNotionDbs, setLoadingNotionDbs] = useState(false);
+
+  const [jiraProjects, setJiraProjects] = useState<JiraProjectOption[]>([]);
+  const [loadingJiraProjects, setLoadingJiraProjects] = useState(false);
+
+  // Callback notices
+  const [slackBanner, setSlackBanner] = useState<string | null>(null);
+  const [notionBanner, setNotionBanner] = useState<string | null>(null);
+  const [jiraBanner, setJiraBanner] = useState<string | null>(null);
+
+  // Handle OAuth callback query parameters (?slack=..., ?notion=..., ?jira=...)
   useEffect(() => {
     const slackParam = searchParams.get('slack');
-    if (!slackParam) return;
-    setOpenSlack(true);
-    if (slackParam === 'connected') {
-      setSlackBanner('Slack workspace connected! Pick your target channel below.');
-      refreshSlackConnection();
-    } else if (slackParam === 'unconfigured') {
-      setSlackBanner('Slack OAuth is not configured on this server yet (set SLACK_CLIENT_ID & SLACK_CLIENT_SECRET in server/.env).');
-    } else if (slackParam === 'db_offline') {
-      setSlackBanner('PostgreSQL is offline — start your database to save Slack OAuth connections, or use a manual webhook URL below.');
-    } else if (slackParam === 'cancelled') {
-      setSlackBanner('Slack connection was cancelled.');
-    } else {
-      setSlackBanner('Could not complete Slack OAuth connection. Please try again.');
-    }
-    searchParams.delete('slack');
-    setSearchParams(searchParams, { replace: true });
-  }, [searchParams, setSearchParams, refreshSlackConnection]);
+    const notionParam = searchParams.get('notion');
+    const jiraParam = searchParams.get('jira');
 
-  // Load Slack channels whenever Slack accordion opens and workspace is connected
+    if (!slackParam && !notionParam && !jiraParam) return;
+
+    if (slackParam) {
+      setOpenSlack(true);
+      setSlackBanner(formatOAuthNotice('Slack', slackParam));
+      if (slackParam === 'connected') refreshSlackConnection();
+      searchParams.delete('slack');
+    }
+    if (notionParam) {
+      setOpenNotion(true);
+      setNotionBanner(formatOAuthNotice('Notion', notionParam));
+      if (notionParam === 'connected') refreshNotionConnection();
+      searchParams.delete('notion');
+    }
+    if (jiraParam) {
+      setOpenJira(true);
+      setJiraBanner(formatOAuthNotice('Jira Cloud', jiraParam));
+      if (jiraParam === 'connected') refreshJiraConnection();
+      searchParams.delete('jira');
+    }
+
+    setSearchParams(searchParams, { replace: true });
+  }, [
+    searchParams,
+    setSearchParams,
+    refreshSlackConnection,
+    refreshNotionConnection,
+    refreshJiraConnection,
+  ]);
+
+  // Load Slack channels when expanded & connected
   useEffect(() => {
     if (!openSlack || !slackConnection.connected) return;
     let cancelled = false;
-    setLoadingChannels(true);
+    setLoadingSlackChannels(true);
     fetchSlackChannels()
       .then((list) => {
         if (!cancelled) setSlackChannels(list);
       })
       .finally(() => {
-        if (!cancelled) setLoadingChannels(false);
+        if (!cancelled) setLoadingSlackChannels(false);
       });
     return () => {
       cancelled = true;
     };
   }, [openSlack, slackConnection.connected, fetchSlackChannels]);
 
-  // Local form state for Notion
-  const [notionApiKey, setNotionApiKey] = useState(config.notionApiKey);
-  const [notionDatabaseId, setNotionDatabaseId] = useState(config.notionDatabaseId);
-  const [notionSaved, setNotionSaved] = useState(false);
-
-  // Local form state for Jira
-  const [jiraDomain, setJiraDomain] = useState(config.jiraDomain);
-  const [jiraEmail, setJiraEmail] = useState(config.jiraEmail);
-  const [jiraApiToken, setJiraApiToken] = useState(config.jiraApiToken);
-  const [jiraProjectKey, setJiraProjectKey] = useState(config.jiraProjectKey);
-  const [jiraSaved, setJiraSaved] = useState(false);
-
+  // Load Notion databases when expanded & connected
   useEffect(() => {
-    setSlackWebhookUrl(config.slackWebhookUrl);
-    setNotionApiKey(config.notionApiKey);
-    setNotionDatabaseId(config.notionDatabaseId);
-    setJiraDomain(config.jiraDomain);
-    setJiraEmail(config.jiraEmail);
-    setJiraApiToken(config.jiraApiToken);
-    setJiraProjectKey(config.jiraProjectKey);
-  }, [config]);
+    if (!openNotion || !notionConnection.connected) return;
+    let cancelled = false;
+    setLoadingNotionDbs(true);
+    fetchNotionDatabases()
+      .then((list) => {
+        if (!cancelled) setNotionDatabases(list);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingNotionDbs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openNotion, notionConnection.connected, fetchNotionDatabases]);
 
-  const handleSaveSlack = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveConfig({ slackWebhookUrl });
-    setSlackSaved(true);
-    setTimeout(() => setSlackSaved(false), 3000);
-  };
-
-  const handleSaveNotion = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveConfig({ notionApiKey, notionDatabaseId });
-    setNotionSaved(true);
-    setTimeout(() => setNotionSaved(false), 3000);
-  };
-
-  const handleSaveJira = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveConfig({ jiraDomain, jiraEmail, jiraApiToken, jiraProjectKey });
-    setJiraSaved(true);
-    setTimeout(() => setJiraSaved(false), 3000);
-  };
+  // Load Jira projects when expanded & connected (or site changes)
+  useEffect(() => {
+    if (!openJira || !jiraConnection.connected || !jiraConnection.cloudId) return;
+    let cancelled = false;
+    setLoadingJiraProjects(true);
+    fetchJiraProjects(jiraConnection.cloudId)
+      .then((list) => {
+        if (!cancelled) setJiraProjects(list);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingJiraProjects(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openJira, jiraConnection.connected, jiraConnection.cloudId, fetchJiraProjects]);
 
   return (
     <div className="flex flex-col min-h-full max-w-2xl mx-auto px-4 sm:px-6 py-8">
@@ -139,12 +182,12 @@ export function Settings() {
           Settings
         </h1>
         <p className="text-[14px] text-foreground-muted">
-          Manage your account and workspace integrations for Notion and Jira.
+          Connect your Slack, Notion, and Jira Cloud accounts in one click — no manual tokens needed.
         </p>
       </header>
 
       <div className="flex-1 space-y-5">
-        {/* Account section */}
+        {/* Account Section */}
         <div className="bg-surface border border-border rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-border">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-muted">
@@ -156,12 +199,12 @@ export function Settings() {
             <User className="w-4 h-4 text-foreground-muted" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-foreground">
-                {isAnonymous || !user ? 'Guest Mode (Local-First)' : user.email || 'Signed In'}
+                {isAnonymous || !user ? 'Guest Mode (Local-First)' : user.email || user.name || 'Signed In'}
               </p>
               <p className="text-xs text-foreground-muted mt-0.5">
                 {isAnonymous || !user
-                  ? 'Your work logs and integration keys are stored safely on this device.'
-                  : 'Account linked'}
+                  ? 'Your work logs are saved locally on this device. Sign in to sync across devices.'
+                  : 'Account linked & synced'}
               </p>
             </div>
           </div>
@@ -179,19 +222,19 @@ export function Settings() {
           )}
         </div>
 
-        {/* Workspace Integrations */}
+        {/* Connected Workspaces (1-Click OAuth) */}
         <div className="bg-surface border border-border rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-border flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-muted">
-              Workspace Dispatchers
+              Connected Workspaces
             </span>
             <span className="text-[11px] text-foreground-muted flex items-center gap-1">
-              <KeyRound className="w-3 h-3" />
-              Stored locally or via server/.env
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              Encrypted OAuth 2.0
             </span>
           </div>
 
-          {/* Slack Integration */}
+          {/* 1. Slack */}
           <div className="border-b border-border">
             <button
               type="button"
@@ -204,24 +247,20 @@ export function Settings() {
                   <p className="text-sm font-medium text-foreground">Slack</p>
                   <span
                     className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                      isSlackReady
+                      slackConnection.connected
                         ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                         : 'bg-surface-elevated text-foreground-muted border-border'
                     }`}
                   >
                     {slackConnection.connected
                       ? `Connected · ${slackConnection.teamName || 'Workspace'}`
-                      : serverStatus.slackConfigured
-                      ? 'Configured via .env'
-                      : isSlackReady
-                      ? 'Webhook Configured'
                       : 'Not Connected'}
                   </span>
                 </div>
                 <p className="text-xs text-foreground-muted mt-0.5">
                   {slackConnection.connected && slackConnection.channelName
                     ? `Posting standups to #${slackConnection.channelName.replace(/^#/, '')}`
-                    : 'Connect your Slack workspace in 2 clicks to post daily standups to any channel.'}
+                    : 'Post daily standups to any Slack channel in one click.'}
                 </p>
               </div>
               {openSlack ? (
@@ -261,13 +300,12 @@ export function Settings() {
                       </button>
                     </div>
 
-                    {/* Channel Picker */}
                     <div>
                       <label className="flex items-center gap-1 text-[11px] font-medium text-foreground-muted mb-1">
                         <Hash className="w-3 h-3" />
                         <span>Target Standup Channel</span>
                       </label>
-                      {loadingChannels ? (
+                      {loadingSlackChannels ? (
                         <p className="text-xs text-foreground-muted">Loading channels…</p>
                       ) : slackChannels.length > 0 ? (
                         <select
@@ -283,13 +321,14 @@ export function Settings() {
                           </option>
                           {slackChannels.map((ch) => (
                             <option key={ch.id} value={ch.id}>
-                              {ch.isPrivate ? '🔒 ' : '#'}{ch.name}
+                              {ch.isPrivate ? '🔒 ' : '#'}
+                              {ch.name}
                             </option>
                           ))}
                         </select>
                       ) : (
                         <p className="text-[11px] text-foreground-muted">
-                          Using default channel granted during Slack OAuth. Invite the Logit app to any channel to switch targets.
+                          Using default channel granted during Slack OAuth. Invite the app to a channel to switch targets.
                         </p>
                       )}
                     </div>
@@ -297,7 +336,7 @@ export function Settings() {
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-foreground-muted">
-                      Link your Slack workspace with one click — no manual webhook setup needed.
+                      Link your Slack workspace in two clicks and pick your standup channel.
                     </p>
                     <button
                       type="button"
@@ -305,60 +344,15 @@ export function Settings() {
                       className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>Connect Slack Workspace</span>
+                      <span>Connect Slack</span>
                     </button>
                   </div>
                 )}
-
-                {/* Optional Advanced Manual Webhook Toggle (for self-hosters) */}
-                <div className="pt-2 border-t border-border/50">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedSlackWebhook((v) => !v)}
-                    className="text-[11px] text-foreground-muted hover:text-foreground underline cursor-pointer"
-                  >
-                    {showAdvancedSlackWebhook
-                      ? 'Hide manual webhook option'
-                      : 'Advanced: Use a manual Incoming Webhook URL instead'}
-                  </button>
-
-                  {showAdvancedSlackWebhook && (
-                    <form onSubmit={handleSaveSlack} className="mt-2.5 space-y-2.5">
-                      <div>
-                        <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                          Incoming Webhook URL
-                        </label>
-                        <input
-                          type="password"
-                          value={slackWebhookUrl}
-                          onChange={(e) => setSlackWebhookUrl(e.target.value)}
-                          placeholder="https://hooks.slack.com/services/T000/B000/XXXX"
-                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                        />
-                      </div>
-                      <div className="flex items-center justify-end">
-                        <button
-                          type="submit"
-                          className="px-3.5 py-1.5 rounded-lg bg-surface-elevated hover:bg-surface border border-border text-foreground text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
-                        >
-                          {slackSaved ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                              <span className="text-emerald-400">Saved</span>
-                            </>
-                          ) : (
-                            <span>Save Webhook URL</span>
-                          )}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
               </div>
             )}
           </div>
 
-          {/* Notion Integration */}
+          {/* 2. Notion */}
           <div className="border-b border-border">
             <button
               type="button"
@@ -371,20 +365,20 @@ export function Settings() {
                   <p className="text-sm font-medium text-foreground">Notion</p>
                   <span
                     className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                      isNotionReady
+                      notionConnection.connected
                         ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                         : 'bg-surface-elevated text-foreground-muted border-border'
                     }`}
                   >
-                    {serverStatus.notionConfigured
-                      ? 'Configured via .env'
-                      : isNotionReady
-                      ? 'Configured'
-                      : 'Not Configured'}
+                    {notionConnection.connected
+                      ? `Connected · ${notionConnection.workspaceName || 'Workspace'}`
+                      : 'Not Connected'}
                   </span>
                 </div>
                 <p className="text-xs text-foreground-muted mt-0.5">
-                  Push daily work logs as formatted pages into a Notion database.
+                  {notionConnection.connected && notionConnection.databaseName
+                    ? `Saving daily logs to "${notionConnection.databaseName}"`
+                    : 'Save formatted daily work logs directly into a Notion database.'}
                 </p>
               </div>
               {openNotion ? (
@@ -395,54 +389,84 @@ export function Settings() {
             </button>
 
             {openNotion && (
-              <form onSubmit={handleSaveNotion} className="px-4 pb-4 pt-1 space-y-3 bg-surface-elevated/30 border-t border-border/50">
-                <div>
-                  <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                    Internal Integration Token
-                  </label>
-                  <input
-                    type="password"
-                    value={notionApiKey}
-                    onChange={(e) => setNotionApiKey(e.target.value)}
-                    placeholder="secret_..."
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                    Target Database ID
-                  </label>
-                  <input
-                    type="text"
-                    value={notionDatabaseId}
-                    onChange={(e) => setNotionDatabaseId(e.target.value)}
-                    placeholder="32-character database ID from your Notion page URL"
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                  />
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] text-foreground-muted">
-                    Share the target database with your integration in Notion.
-                  </span>
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    {notionSaved ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Saved</span>
-                      </>
-                    ) : (
-                      <span>Save Notion Config</span>
-                    )}
-                  </button>
-                </div>
-              </form>
+              <div className="px-4 pb-4 pt-3 space-y-3 bg-surface-elevated/30 border-t border-border/50">
+                {notionBanner && (
+                  <div className="px-3 py-2 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary">
+                    {notionBanner}
+                  </div>
+                )}
+
+                {notionConnection.connected ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                      <div className="flex items-center gap-2 text-xs text-emerald-400">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Connected to <strong>{notionConnection.workspaceName || 'Notion Workspace'}</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={disconnectNotion}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-foreground-muted hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                      >
+                        <Unlink className="w-3 h-3" />
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-foreground-muted mb-1">
+                        <Database className="w-3 h-3" />
+                        <span>Target Notion Database</span>
+                      </label>
+                      {loadingNotionDbs ? (
+                        <p className="text-xs text-foreground-muted">Loading databases…</p>
+                      ) : notionDatabases.length > 0 ? (
+                        <select
+                          value={notionConnection.databaseId || ''}
+                          onChange={(e) => {
+                            const selected = notionDatabases.find((d) => d.id === e.target.value);
+                            if (selected) selectNotionDatabase(selected.id, selected.title);
+                          }}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-hidden focus:border-primary"
+                        >
+                          <option value="" disabled>
+                            Select a Notion database…
+                          </option>
+                          {notionDatabases.map((dbItem) => (
+                            <option key={dbItem.id} value={dbItem.id}>
+                              {dbItem.title}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-[11px] text-foreground-muted">
+                          No databases shared yet. Reconnect Notion and select at least one database during authorization.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-foreground-muted">
+                      Connect your Notion workspace and pick which database receives your daily logs.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={startNotionOAuth}
+                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Connect Notion</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          {/* Jira Integration */}
+          {/* 3. Jira Cloud */}
           <div>
             <button
               type="button"
@@ -455,20 +479,20 @@ export function Settings() {
                   <p className="text-sm font-medium text-foreground">Jira Cloud</p>
                   <span
                     className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                      isJiraReady
+                      jiraConnection.connected
                         ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                         : 'bg-surface-elevated text-foreground-muted border-border'
                     }`}
                   >
-                    {serverStatus.jiraConfigured
-                      ? 'Configured via .env'
-                      : isJiraReady
-                      ? 'Configured'
-                      : 'Not Configured'}
+                    {jiraConnection.connected
+                      ? `Connected · ${jiraConnection.siteName || 'Jira Cloud'}`
+                      : 'Not Connected'}
                   </span>
                 </div>
                 <p className="text-xs text-foreground-muted mt-0.5">
-                  Create Jira tasks directly from your daily standup updates.
+                  {jiraConnection.connected && jiraConnection.projectKey
+                    ? `Creating issues in ${jiraConnection.projectKey}${jiraConnection.projectName ? ` (${jiraConnection.projectName})` : ''}`
+                    : 'Create Jira tasks directly from your daily standup updates.'}
                 </p>
               </div>
               {openJira ? (
@@ -479,78 +503,115 @@ export function Settings() {
             </button>
 
             {openJira && (
-              <form onSubmit={handleSaveJira} className="px-4 pb-4 pt-1 space-y-3 bg-surface-elevated/30 border-t border-border/50">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                      Atlassian Domain
-                    </label>
-                    <input
-                      type="text"
-                      value={jiraDomain}
-                      onChange={(e) => setJiraDomain(e.target.value)}
-                      placeholder="yourcompany.atlassian.net"
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                    />
+              <div className="px-4 pb-4 pt-3 space-y-3 bg-surface-elevated/30 border-t border-border/50">
+                {jiraBanner && (
+                  <div className="px-3 py-2 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary">
+                    {jiraBanner}
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                      Project Key
-                    </label>
-                    <input
-                      type="text"
-                      value={jiraProjectKey}
-                      onChange={(e) => setJiraProjectKey(e.target.value)}
-                      placeholder="ENG or OPS"
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono uppercase text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                      Atlassian Email
-                    </label>
-                    <input
-                      type="email"
-                      value={jiraEmail}
-                      onChange={(e) => setJiraEmail(e.target.value)}
-                      placeholder="you@company.com"
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-foreground-muted mb-1">
-                      API Token
-                    </label>
-                    <input
-                      type="password"
-                      value={jiraApiToken}
-                      onChange={(e) => setJiraApiToken(e.target.value)}
-                      placeholder="ATATT3xFfGF0..."
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground placeholder:text-foreground-muted/50 focus:outline-hidden focus:border-primary"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] text-foreground-muted">
-                    Generate an API token at id.atlassian.com.
-                  </span>
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    {jiraSaved ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Saved</span>
-                      </>
-                    ) : (
-                      <span>Save Jira Config</span>
+                )}
+
+                {jiraConnection.connected ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                      <div className="flex items-center gap-2 text-xs text-emerald-400">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Connected to <strong>{jiraConnection.siteName || 'Jira Cloud'}</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={disconnectJira}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-foreground-muted hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                      >
+                        <Unlink className="w-3 h-3" />
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+
+                    {jiraConnection.sites.length > 1 && (
+                      <div>
+                        <label className="block text-[11px] font-medium text-foreground-muted mb-1">
+                          Jira Site
+                        </label>
+                        <select
+                          value={jiraConnection.cloudId || ''}
+                          onChange={(e) => {
+                            const site = jiraConnection.sites.find((s) => s.id === e.target.value);
+                            if (site) {
+                              selectJiraTarget({
+                                cloudId: site.id,
+                                siteName: site.name,
+                                siteUrl: site.url,
+                                projectKey: '',
+                                projectName: '',
+                              });
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-hidden focus:border-primary"
+                        >
+                          {jiraConnection.sites.map((site) => (
+                            <option key={site.id} value={site.id}>
+                              {site.name} ({site.url})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     )}
-                  </button>
-                </div>
-              </form>
+
+                    <div>
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-foreground-muted mb-1">
+                        <FolderKanban className="w-3 h-3" />
+                        <span>Target Jira Project</span>
+                      </label>
+                      {loadingJiraProjects ? (
+                        <p className="text-xs text-foreground-muted">Loading projects…</p>
+                      ) : jiraProjects.length > 0 ? (
+                        <select
+                          value={jiraConnection.projectKey || ''}
+                          onChange={(e) => {
+                            const proj = jiraProjects.find((p) => p.key === e.target.value);
+                            if (proj) {
+                              selectJiraTarget({
+                                projectKey: proj.key,
+                                projectName: proj.name,
+                              });
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-hidden focus:border-primary"
+                        >
+                          <option value="" disabled>
+                            Select a Jira project…
+                          </option>
+                          {jiraProjects.map((proj) => (
+                            <option key={proj.key} value={proj.key}>
+                              {proj.key} — {proj.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-[11px] text-foreground-muted">
+                          No accessible projects found on this Jira site.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-foreground-muted">
+                      Connect Atlassian Jira Cloud with one click — tokens refresh automatically.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={startJiraOAuth}
+                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      <span>Connect Jira Cloud</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
