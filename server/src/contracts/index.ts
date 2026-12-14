@@ -43,7 +43,13 @@ export interface CaptureResponse {
 // -----------------------------------------------------------------------------
 
 export type ReviewTimeframe = '1_month' | '3_months' | '6_months' | '1_year' | 'all';
-export type ReviewFormat = 'executive_appraisal' | 'resume_brag_sheet' | 'recommendation_letter';
+export type ReviewFormat =
+  | 'executive_appraisal'
+  | 'promotion_packet'
+  | 'resume_brag_sheet'
+  | 'standup_summary'
+  | 'activity_overview'
+  | 'recommendation_letter';
 
 export interface GenerateReviewRequest {
   timeframe: ReviewTimeframe;
@@ -68,6 +74,8 @@ export interface GenerateReviewResponse {
 // Work Logs Entity Contracts
 // -----------------------------------------------------------------------------
 
+export type EntrySource = 'voice' | 'text';
+
 export interface WorkLogDTO {
   id: string;
   userId: string;
@@ -77,6 +85,8 @@ export interface WorkLogDTO {
   accomplishments: string[];
   blockers: string[];
   nextSteps: ExtractedTodoItem[];
+  source?: EntrySource;
+  isCompiled?: boolean;
   createdAt: string;
   updatedAt: string;
 }

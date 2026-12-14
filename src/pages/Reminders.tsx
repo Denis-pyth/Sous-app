@@ -6,7 +6,7 @@ import { ReminderList } from '../components/ReminderList';
 import { AddReminderBar } from '../components/AddReminderBar';
 import { EditReminderModal, type ReminderUpdates } from '../components/EditReminderModal';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
-import type { Reminder } from '../lib/supabase';
+import type { Reminder } from '../types/reminder';
 import type { ReminderDTO } from '../types/contracts';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -17,10 +17,9 @@ function dtoToReminder(dto: ReminderDTO): Reminder {
   return {
     id: dto.id,
     user_id: dto.userId,
+    work_log_id: dto.workLogId ?? null,
     title: dto.title,
     notes: dto.notes ?? null,
-    type: 'standard',
-    meal_type: null,
     is_important: dto.isImportant,
     due_date: dto.dueDate ?? null,
     due_time: dto.dueTime ?? null,
@@ -57,9 +56,6 @@ export function Reminders() {
     return [];
   });
 
-  const [loading] = useState(false);
-  const [error] = useState<string | null>(null);
-
   const saveLocalReminders = useCallback((items: Reminder[]) => {
     setReminders(items);
     try {
@@ -69,7 +65,6 @@ export function Reminders() {
     }
   }, []);
 
-  // Hydrate reminders from PostgreSQL backend if reachable
   useEffect(() => {
     let cancelled = false;
     async function hydrate() {
@@ -169,8 +164,6 @@ export function Reminders() {
       user_id: 'guest',
       title,
       notes: null,
-      type: 'standard',
-      meal_type: null,
       due_date: dueDate || null,
       due_time: dueTime || null,
       is_important: false,
@@ -275,72 +268,77 @@ export function Reminders() {
     }
   };
 
-  // Filtered view
   const filteredReminders = useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
-    switch (filter) {
-      case 'all':
-        return reminders.filter((r) => !r.is_completed);
-      case 'today':
-        return reminders.filter((r) => !r.is_completed && (!r.due_date || r.due_date <= today));
-      case 'tomorrow':
-        return reminders.filter((r) => !r.is_completed && r.due_date === tomorrow);
-      case 'scheduled':
-        return reminders.filter((r) => !r.is_completed && r.due_date && r.due_date > tomorrow);
-      case 'completed':
-        return reminders.filter((r) => r.is_completed);
+    const list = (() => {
+      switch (filter) {
+        case 'all':
+          return reminders.filter((r) => !r.is_completed);
+        case 'today':
+          return reminders.filter((r) => !r.is_completed && (!r.due_date || r.due_date <= today));
+        case 'scheduled':
+          return reminders.filter((r) => !r.is_completed && Boolean(r.due_date));
+        case 'completed':
+          return reminders.filter((r) => r.is_completed);
+      }
+    })();
+
+    // Sort priority items first within active views
+    if (filter !== 'completed') {
+      return [...list].sort((a, b) => Number(b.is_important) - Number(a.is_important));
     }
+    return list;
   }, [reminders, filter]);
 
   return (
-    <div className="flex flex-col min-h-full max-w-2xl mx-auto px-4 sm:px-6 py-8">
-      {/* Page Header */}
-      <header className="mb-6 space-y-1">
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            Actionable Next Steps
-          </h1>
-          <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-md bg-surface-elevated text-foreground-muted border border-border">
-            Task Queue
-          </span>
-        </div>
-        <p className="text-[14px] text-foreground-muted">
-          Manage priorities extracted from daily logs. Checking off a task automatically rolls it into today’s Journal evidence.
+    <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
+      <header>
+        <h1 className="font-heading text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-foreground">
+          Reminders
+        </h1>
+        <p className="text-[15px] text-foreground-muted mt-1">
+          Track next steps and follow-ups. Checking off a task automatically rolls it into today&apos;s Journal.
         </p>
       </header>
 
-      {/* Auto-Rolled into Journal Notification Banner */}
+      {/* Inline Add Reminder Composer */}
+      <AddReminderBar onAdd={handleAdd} />
+
+      {/* Auto-Rolled Notification */}
       {justRolledTask && (
-        <div className="mb-4 flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs animate-in fade-in-50 duration-200">
-          <div className="flex items-center gap-2 text-emerald-400">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-success-subtle border border-primary-border text-[13px]"
+        >
+          <div className="flex items-center gap-2 text-success font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
-              <strong>"{justRolledTask}"</strong> rolled into today’s Journal evidence!
+              <strong>&ldquo;{justRolledTask}&rdquo;</strong> rolled into today&apos;s Journal.
             </span>
           </div>
           <Link
             to="/journal"
-            className="flex items-center gap-1 font-semibold text-primary hover:underline shrink-0 ml-2"
+            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
           >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>View Timeline →</span>
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>View Journal →</span>
           </Link>
         </div>
       )}
 
-      {/* Google Calendar Push Feedback Banner */}
+      {/* Calendar Push Feedback */}
       {calendarFeedback && (
         <div
-          className={`mb-4 flex items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl border text-[13px] ${
             calendarFeedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-              : 'bg-destructive/10 border-destructive/20 text-destructive'
+              ? 'bg-success-subtle border-primary-border text-success'
+              : 'bg-destructive-muted border-destructive/25 text-destructive'
           }`}
         >
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 shrink-0" />
+            <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{calendarFeedback.message}</span>
           </div>
           {calendarFeedback.type === 'success' && calendarFeedback.url ? (
@@ -348,10 +346,10 @@ export function Reminders() {
               href={calendarFeedback.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 font-semibold underline shrink-0"
+              className="inline-flex items-center gap-1 font-semibold underline shrink-0"
             >
-              <span>Open</span>
-              <ExternalLink className="w-3 h-3" />
+              <span>Open event</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           ) : calendarFeedback.type === 'error' ? (
             <Link to="/settings" className="font-semibold underline shrink-0">
@@ -362,36 +360,22 @@ export function Reminders() {
       )}
 
       {/* Filter Tabs */}
-      <div className="mb-4">
-        <FilterTabs activeFilter={filter} onFilterChange={setFilter} reminders={reminders} />
-      </div>
+      <FilterTabs activeFilter={filter} onFilterChange={setFilter} reminders={reminders} />
 
       {/* Reminder List */}
-      <div className="flex-1">
-        {error && (
-          <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm border border-destructive/20">
-            {error}
-          </div>
-        )}
-        <ReminderList
-          reminders={filteredReminders}
-          loading={loading}
-          filter={filter}
-          onToggleComplete={handleToggleComplete}
-          onToggleImportant={handleToggleImportant}
-          onDelete={handleDelete}
-          onEdit={(r) => setEditingReminder(r)}
-          onPushToCalendar={handlePushToCalendar}
-          pushingCalendarId={pushingCalendarId}
-        />
-      </div>
+      <ReminderList
+        reminders={filteredReminders}
+        loading={false}
+        filter={filter}
+        onToggleComplete={handleToggleComplete}
+        onToggleImportant={handleToggleImportant}
+        onDelete={handleDelete}
+        onEdit={(r) => setEditingReminder(r)}
+        onPushToCalendar={handlePushToCalendar}
+        pushingCalendarId={pushingCalendarId}
+      />
 
-      {/* Add Reminder Bar */}
-      <div className="mt-6 sticky bottom-20 md:bottom-6">
-        <AddReminderBar onAdd={handleAdd} />
-      </div>
-
-      {/* Edit Reminder Modal */}
+      {/* Edit Modal */}
       {editingReminder && (
         <EditReminderModal
           reminder={editingReminder}

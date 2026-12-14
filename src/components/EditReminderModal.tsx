@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'framer-motion';
-import { X } from 'lucide-react';
-import type { Reminder } from '../lib/supabase';
+import { useState } from 'react';
+import { ModalDialog } from './ModalDialog';
+import type { Reminder } from '../types/reminder';
 
 export interface ReminderUpdates {
   title: string;
@@ -20,64 +18,11 @@ export function EditReminderModal({ reminder, onSave, onClose }: EditReminderMod
   const [title, setTitle] = useState(reminder.title);
   const [dueDate, setDueDate] = useState(reminder.due_date ?? '');
   const [dueTime, setDueTime] = useState(reminder.due_time ?? '');
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const reduceMotion = useReducedMotion();
-
-  // Focus the title field on open; lock body scroll; return focus on close
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      previouslyFocused?.focus();
-    };
-  }, []);
-
-  // Escape to close + focus trap
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusables = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((el) => !el.hasAttribute('disabled'));
-      if (focusables.length === 0) return;
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-
-      if (e.shiftKey) {
-        if (active === first || !dialog.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !dialog.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   const canSave = title.trim().length > 0;
 
-  const handleSave = () => {
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!canSave) return;
     onSave(reminder.id, {
       title: title.trim(),
@@ -87,105 +32,70 @@ export function EditReminderModal({ reminder, onSave, onClose }: EditReminderMod
     onClose();
   };
 
-  return createPortal(
-    <motion.div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-reminder-title"
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: reduceMotion ? 0 : 0.2 }}
-    >
-      {/* Overlay */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-[8px]"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Sheet */}
-      <motion.div
-        initial={reduceMotion ? { opacity: 0 } : { y: 48, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={reduceMotion ? { opacity: 0 } : { y: 24, opacity: 0 }}
-        transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.32, 0.72, 0, 1] }}
-        className="relative w-full sm:max-w-lg bg-surface-elevated rounded-t-2xl sm:rounded-2xl border border-border shadow-lg p-6 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 id="edit-reminder-title" className="text-lg font-semibold text-foreground">
-            Edit reminder
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-1.5 -m-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface transition-colors duration-150 cursor-pointer"
-            aria-label="Close editor"
-          >
-            <X className="w-5 h-5" />
-          </button>
+  return (
+    <ModalDialog isOpen={true} onClose={onClose} title="Edit reminder" maxWidthClass="w-full max-w-md">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="edit-reminder-title" className="block text-[13px] font-medium text-foreground">
+            Task description
+          </label>
+          <input
+            id="edit-reminder-title"
+            type="text"
+            autoFocus
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="What needs to happen next?"
+            className="w-full min-h-[44px] bg-background border border-border rounded-lg px-3.5 py-2.5 text-[15px] text-foreground focus:border-border-focus"
+          />
         </div>
 
-        <label htmlFor="edit-title" className="sr-only">
-          What do you need to remember?
-        </label>
-        <input
-          id="edit-title"
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') handleSave();
-          }}
-          placeholder="What do you need to remember?"
-          className="w-full bg-surface border border-border rounded-lg px-4 py-3 text-[15px] text-foreground placeholder:text-foreground-muted outline-none focus:border-primary transition-colors duration-200 mb-4"
-        />
-
-        <div className="flex items-center gap-2 mb-6">
-          <div className="flex-1">
-            <label htmlFor="edit-date" className="sr-only">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label htmlFor="edit-reminder-date" className="block text-[13px] font-medium text-foreground">
               Due date
             </label>
             <input
-              id="edit-date"
+              id="edit-reminder-date"
               type="date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className="w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-[13px] text-foreground outline-none focus:border-primary transition-colors duration-200 cursor-pointer"
+              className="w-full min-h-[44px] bg-background border border-border rounded-lg px-3 py-2 text-[14px] text-foreground focus:border-border-focus cursor-pointer"
             />
           </div>
-          <div className="flex-1">
-            <label htmlFor="edit-time" className="sr-only">
+
+          <div className="space-y-1.5">
+            <label htmlFor="edit-reminder-time" className="block text-[13px] font-medium text-foreground">
               Due time
             </label>
             <input
-              id="edit-time"
+              id="edit-reminder-time"
               type="time"
               value={dueTime}
               onChange={(e) => setDueTime(e.target.value)}
-              className="w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-[13px] text-foreground outline-none focus:border-primary transition-colors duration-200 cursor-pointer"
+              className="w-full min-h-[44px] bg-background border border-border rounded-lg px-3 py-2 text-[14px] text-foreground focus:border-border-focus cursor-pointer"
             />
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex items-center justify-end gap-2 pt-2">
           <button
+            type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 rounded-lg border border-border text-[14px] font-medium text-foreground hover:bg-surface transition-colors duration-150 cursor-pointer"
+            className="px-4 py-2 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-[13px] font-medium text-foreground cursor-pointer"
           >
             Cancel
           </button>
           <button
-            onClick={handleSave}
+            type="submit"
             disabled={!canSave}
-            className="flex-1 py-2.5 rounded-lg bg-primary text-white text-[14px] font-semibold transition-all duration-150 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[13px] font-semibold disabled:opacity-40 cursor-pointer"
           >
-            Save
+            Save changes
           </button>
         </div>
-      </motion.div>
-    </motion.div>,
-    document.body
+      </form>
+    </ModalDialog>
   );
 }

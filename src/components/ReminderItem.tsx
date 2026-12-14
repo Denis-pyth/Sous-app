@@ -1,7 +1,13 @@
-import { useState } from 'react';
-import { Star, Trash2, Pencil, CheckCircle2, Calendar, CalendarPlus } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import type { Reminder } from '../lib/supabase';
+import { Link } from 'react-router-dom';
+import {
+  Star,
+  Trash2,
+  Pencil,
+  Calendar,
+  CalendarPlus,
+  BookOpen,
+} from 'lucide-react';
+import type { Reminder } from '../types/reminder';
 
 interface ReminderItemProps {
   reminder: Reminder;
@@ -17,6 +23,7 @@ function formatTime(time: string | null): string {
   if (!time) return '';
   const [h, m] = time.split(':');
   const hour = parseInt(h, 10);
+  if (Number.isNaN(hour)) return time;
   const ampm = hour >= 12 ? 'PM' : 'AM';
   const display = hour % 12 || 12;
   return `${display}:${m} ${ampm}`;
@@ -24,7 +31,8 @@ function formatTime(time: string | null): string {
 
 function formatDate(date: string | null): string {
   if (!date) return '';
-  const d = new Date(date + 'T00:00:00');
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today);
@@ -45,179 +53,131 @@ export function ReminderItem({
   onPushToCalendar,
   isPushingCalendar,
 }: ReminderItemProps) {
-  const [removing, setRemoving] = useState(false);
   const completed = reminder.is_completed;
-
-  const handleCheck = () => {
-    if (!completed) {
-      onToggleComplete(reminder.id, true);
-    } else {
-      onToggleComplete(reminder.id, false);
-    }
-  };
-
-  const handleDelete = () => {
-    setRemoving(true);
-    setTimeout(() => onDelete(reminder.id), 300);
-  };
-
   const dateStr = formatDate(reminder.due_date);
   const timeStr = formatTime(reminder.due_time);
+  const fromJournal = reminder.source === 'work_capture' || Boolean(reminder.work_log_id);
 
   return (
-    <AnimatePresence>
-      {!removing && (
-        <motion.div
-          initial={false}
-          exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="overflow-hidden mb-2"
+    <div
+      className={`flex items-start gap-3 px-4 py-3.5 transition-colors ${
+        completed ? 'bg-surface-subtle/60' : 'bg-surface hover:bg-surface-subtle/50'
+      }`}
+    >
+      {/* Accessible Checkbox */}
+      <div className="pt-0.5 shrink-0">
+        <input
+          type="checkbox"
+          checked={completed}
+          onChange={() => onToggleComplete(reminder.id, !completed)}
+          aria-label={
+            completed
+              ? `Mark "${reminder.title}" as incomplete`
+              : `Mark "${reminder.title}" as complete`
+          }
+          className="w-[18px] h-[18px] rounded accent-primary cursor-pointer"
+        />
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 min-w-0">
+        <p
+          className={`text-[15px] leading-snug ${
+            completed ? 'line-through text-foreground-muted' : 'text-foreground font-medium'
+          }`}
         >
-          <div
-            onClick={() => onEdit(reminder)}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl border border-border transition-all duration-150 cursor-pointer ${
-              completed
-                ? 'opacity-65 bg-surface/40 hover:bg-surface/60'
-                : 'bg-surface hover:bg-surface-elevated active:bg-surface-elevated'
-            }`}
-          >
-            {/* Checkbox */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCheck();
-              }}
-              className={`shrink-0 w-5 h-5 rounded-md border flex items-center justify-center transition-all duration-150 cursor-pointer ${
-                completed
-                  ? 'bg-emerald-500 border-emerald-500 text-white'
-                  : 'border-border hover:border-primary'
-              }`}
-              aria-label={completed ? 'Mark as incomplete' : 'Mark as complete'}
+          {reminder.title}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[13px] text-foreground-muted">
+          {(dateStr || timeStr) && (
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {dateStr}
+                {dateStr && timeStr ? ' · ' : ''}
+                {timeStr}
+              </span>
+            </span>
+          )}
+
+          {reminder.is_important && !completed && (
+            <span className="text-warning font-medium">High priority</span>
+          )}
+
+          {completed && <span className="text-success font-medium">Rolled into Journal</span>}
+
+          {fromJournal && (
+            <Link
+              to={
+                reminder.work_log_id
+                  ? `/journal?entry=${encodeURIComponent(reminder.work_log_id)}`
+                  : '/journal'
+              }
+              className="inline-flex items-center gap-1 text-primary hover:underline"
             >
-              {completed && (
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M1 6l3 3 7-7" />
-                </svg>
-              )}
-            </button>
+              <BookOpen className="w-3 h-3" aria-hidden="true" />
+              <span>Source journal</span>
+            </Link>
+          )}
+        </div>
+      </div>
 
-            {/* Content */}
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`text-[14px] font-medium leading-snug ${
-                    completed
-                      ? 'line-through text-foreground-muted'
-                      : 'text-foreground'
-                  }`}
-                >
-                  {reminder.title}
-                </span>
+      {/* Row Actions */}
+      <div className="flex items-center gap-1 shrink-0">
+        {!completed && onPushToCalendar && (
+          <button
+            type="button"
+            disabled={isPushingCalendar}
+            onClick={() => onPushToCalendar(reminder)}
+            className="p-2 rounded-lg text-foreground-muted hover:text-primary hover:bg-surface-elevated transition-colors cursor-pointer disabled:opacity-40"
+            aria-label="Add to Google Calendar"
+            title="Add to Google Calendar"
+          >
+            <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
 
-                {/* Evidence Rolled Badge */}
-                {completed && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Rolled into Journal
-                  </span>
-                )}
-              </div>
+        {!completed && (
+          <button
+            type="button"
+            onClick={() => onToggleImportant(reminder.id, !reminder.is_important)}
+            className={`p-2 rounded-lg hover:bg-surface-elevated transition-colors cursor-pointer ${
+              reminder.is_important
+                ? 'text-warning'
+                : 'text-foreground-muted hover:text-foreground'
+            }`}
+            aria-label={reminder.is_important ? 'Remove priority' : 'Mark as priority'}
+            title={reminder.is_important ? 'High priority' : 'Mark as priority'}
+          >
+            <Star
+              className="w-4 h-4"
+              fill={reminder.is_important ? 'currentColor' : 'none'}
+              aria-hidden="true"
+            />
+          </button>
+        )}
 
-              {(dateStr || timeStr) && (
-                <div className="flex items-center gap-1 text-xs text-foreground-muted mt-1">
-                  <Calendar className="w-3 h-3 text-foreground-muted/70" />
-                  <span>
-                    {dateStr}
-                    {dateStr && timeStr ? ' · ' : ''}
-                    {timeStr}
-                  </span>
-                </div>
-              )}
-            </div>
+        <button
+          type="button"
+          onClick={() => onEdit(reminder)}
+          className="p-2 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer"
+          aria-label="Edit reminder"
+          title="Edit reminder"
+        >
+          <Pencil className="w-4 h-4" aria-hidden="true" />
+        </button>
 
-            {/* Actions */}
-            <div className="flex items-center gap-1 shrink-0">
-              {!completed && onPushToCalendar && (
-                <button
-                  type="button"
-                  disabled={isPushingCalendar}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPushToCalendar(reminder);
-                  }}
-                  className="p-1.5 rounded-md text-foreground-muted hover:text-primary transition-colors cursor-pointer disabled:opacity-40"
-                  aria-label="Push reminder to Google Calendar"
-                  title="Push to Google Calendar"
-                >
-                  <CalendarPlus className="w-3.5 h-3.5" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit(reminder);
-                }}
-                className="p-1.5 rounded-md text-foreground-muted hover:text-foreground transition-colors cursor-pointer"
-                aria-label="Edit reminder"
-                title="Edit reminder"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-
-              {!completed && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleImportant(reminder.id, !reminder.is_important);
-                  }}
-                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                    reminder.is_important
-                      ? 'text-amber-400'
-                      : 'text-foreground-muted hover:text-foreground'
-                  }`}
-                  aria-label={
-                    reminder.is_important
-                      ? 'Remove importance'
-                      : 'Mark as important'
-                  }
-                  title={reminder.is_important ? 'Important' : 'Mark important'}
-                >
-                  <Star
-                    className="w-3.5 h-3.5"
-                    fill={reminder.is_important ? 'currentColor' : 'none'}
-                  />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDelete();
-                }}
-                className="p-1.5 rounded-md text-foreground-muted hover:text-destructive transition-colors cursor-pointer"
-                aria-label="Delete reminder"
-                title="Delete reminder"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        <button
+          type="button"
+          onClick={() => onDelete(reminder.id)}
+          className="p-2 rounded-lg text-foreground-muted hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer"
+          aria-label="Delete reminder"
+          title="Delete reminder"
+        >
+          <Trash2 className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }

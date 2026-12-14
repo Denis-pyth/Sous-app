@@ -55,44 +55,45 @@ export function StandupResultCard({
   };
 
   return (
-    <div className="rounded-xl bg-surface border border-border overflow-hidden shadow-xs transition-all">
+    <div className="rounded-xl bg-surface border border-border overflow-hidden shadow-sm">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 bg-surface-elevated/40 border-b border-border">
+      <div className="flex items-center justify-between gap-2 px-5 py-3.5 bg-surface-subtle border-b border-border">
         <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-primary" />
-          <span className="text-[13px] font-semibold text-foreground">
-            Formatted Daily Standup
-          </span>
+          <FileText className="w-4 h-4 text-primary" aria-hidden="true" />
+          <h2 className="font-heading text-[15px] font-semibold text-foreground">
+            Generated standup
+          </h2>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           {onStatusUpdateChange && (
             <button
+              type="button"
               onClick={() => setIsEditing((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[13px] font-medium transition-colors cursor-pointer ${
                 isEditing
-                  ? 'bg-primary/15 border-primary/40 text-primary'
+                  ? 'bg-primary-subtle border-primary-border text-primary'
                   : 'bg-surface border-border hover:bg-surface-elevated text-foreground-muted hover:text-foreground'
               }`}
-              title={isEditing ? 'Finish editing standup' : 'Edit standup before copying'}
             >
-              <Pencil className="w-3 h-3" />
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isEditing ? 'Done' : 'Edit'}</span>
             </button>
           )}
           <button
+            type="button"
             onClick={handleCopy}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground transition-all active:scale-95 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400">Copied</span>
+                <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                <span className="text-success">Copied</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 text-foreground-muted" />
-                <span>Copy</span>
+                <Copy className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
+                <span>Copy Markdown</span>
               </>
             )}
           </button>
@@ -100,72 +101,70 @@ export function StandupResultCard({
       </div>
 
       {/* Content Body */}
-      <div className="p-4">
+      <div className="p-5">
         {isEditing && onStatusUpdateChange ? (
           <textarea
+            aria-label="Edit generated standup"
             value={statusUpdate}
             onChange={(e) => onStatusUpdateChange(e.target.value)}
             rows={10}
-            className="w-full rounded-lg bg-background border border-border p-3 text-[13px] font-mono leading-relaxed text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary resize-y"
+            className="w-full rounded-lg bg-background border border-border p-3.5 text-[14px] leading-relaxed text-foreground focus:border-border-focus resize-y"
           />
         ) : (
-          <div className="text-[14px] leading-relaxed text-foreground whitespace-pre-wrap font-sans selection:bg-primary/20">
+          <div className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap max-w-[65ch]">
             {statusUpdate}
           </div>
         )}
       </div>
 
-      {/* Action / Sync Bar */}
-      <div className="px-4 py-3 bg-surface-elevated/20 border-t border-border flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-foreground-muted uppercase tracking-wider">
-          Dispatch to workspace:
+      {/* Workspace Dispatch Bar */}
+      <div className="px-5 py-3.5 bg-surface-subtle border-t border-border flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-foreground-muted">
+          Send to workspace
         </span>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Slack Button */}
           {onPushToSlack && (
             <button
+              type="button"
               onClick={onPushToSlack}
               disabled={isPushingSlack}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
-              title="Post standup to Slack channel via Incoming Webhook"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors disabled:opacity-40 cursor-pointer"
             >
-              <Send className="w-3.5 h-3.5 text-foreground-muted" />
+              <Send className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
               <span>
-                {isSlackDone ? 'Posted to Slack ✓' : isPushingSlack ? 'Posting…' : 'Slack'}
+                {isSlackDone ? 'Posted to Slack' : isPushingSlack ? 'Posting…' : 'Slack'}
               </span>
             </button>
           )}
 
-          {/* Notion Button */}
           <button
+            type="button"
             onClick={onPushToNotion}
             disabled={isPushingNotion}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
-            title="Push status to Notion database"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors disabled:opacity-40 cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5 text-foreground-muted" />
+            <FileText className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
             <span>
-              {isNotionDone ? 'Pushed to Notion ✓' : isPushingNotion ? 'Pushing…' : 'Notion'}
+              {isNotionDone ? 'Saved to Notion' : isPushingNotion ? 'Saving…' : 'Notion'}
             </span>
           </button>
 
-          {/* Jira Button */}
           <button
+            type="button"
             onClick={onPushToJira}
             disabled={isPushingJira}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-xs font-medium text-foreground-muted hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
-            title="Create Jira task from this update"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors disabled:opacity-40 cursor-pointer"
           >
-            <Briefcase className="w-3.5 h-3.5 text-foreground-muted" />
+            <Briefcase className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
             <span>
               {isJiraDone
                 ? jiraIssueKey
-                  ? `Created ${jiraIssueKey} ✓`
-                  : 'Created in Jira ✓'
+                  ? `Created ${jiraIssueKey}`
+                  : 'Created in Jira'
                 : isPushingJira
                 ? 'Creating…'
-                : 'Jira'}
+                : 'Jira Cloud'}
             </span>
           </button>
         </div>
@@ -173,16 +172,16 @@ export function StandupResultCard({
 
       {/* Direct Links on Success */}
       {(notionUrl || jiraUrl) && (
-        <div className="px-4 py-2.5 bg-emerald-500/10 border-t border-emerald-500/20 flex flex-wrap items-center gap-4 text-xs text-emerald-400">
+        <div className="px-5 py-3 bg-success-subtle border-t border-primary-border flex flex-wrap items-center gap-4 text-[13px] text-success">
           {notionUrl && (
             <a
               href={notionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 font-medium hover:underline"
+              className="inline-flex items-center gap-1 font-medium hover:underline"
             >
-              <span>Open Notion Page</span>
-              <ExternalLink className="w-3 h-3" />
+              <span>Open Notion page</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           )}
           {jiraUrl && (
@@ -190,23 +189,26 @@ export function StandupResultCard({
               href={jiraUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 font-medium hover:underline"
+              className="inline-flex items-center gap-1 font-medium hover:underline"
             >
-              <span>Open {jiraIssueKey || 'Jira Issue'}</span>
-              <ExternalLink className="w-3 h-3" />
+              <span>Open {jiraIssueKey || 'Jira issue'}</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           )}
         </div>
       )}
 
-      {/* Integration Error notifications with link to Settings */}
+      {/* Integration Error Notifications */}
       {(slackError || notionError || jiraError) && (
-        <div className="px-4 py-2.5 bg-destructive/10 text-destructive text-xs border-t border-destructive/20 space-y-1">
+        <div
+          role="alert"
+          className="px-5 py-3 bg-destructive-muted text-destructive text-[13px] border-t border-destructive/20 space-y-1"
+        >
           {slackError && (
             <p>
               <strong>Slack:</strong> {slackError}{' '}
               <Link to="/settings" className="underline font-semibold ml-1">
-                Configure in Settings →
+                Connect in Settings →
               </Link>
             </p>
           )}
@@ -214,15 +216,15 @@ export function StandupResultCard({
             <p>
               <strong>Notion:</strong> {notionError}{' '}
               <Link to="/settings" className="underline font-semibold ml-1">
-                Configure in Settings →
+                Connect in Settings →
               </Link>
             </p>
           )}
           {jiraError && (
             <p>
-              <strong>Jira:</strong> {jiraError}{' '}
+              <strong>Jira Cloud:</strong> {jiraError}{' '}
               <Link to="/settings" className="underline font-semibold ml-1">
-                Configure in Settings →
+                Connect in Settings →
               </Link>
             </p>
           )}

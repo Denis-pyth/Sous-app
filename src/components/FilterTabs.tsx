@@ -1,28 +1,24 @@
-import type { Reminder } from '../lib/supabase';
+import type { Reminder } from '../types/reminder';
 
-export type ReminderFilterKey = 'all' | 'today' | 'tomorrow' | 'scheduled' | 'completed';
+export type ReminderFilterKey = 'all' | 'today' | 'scheduled' | 'completed';
 
-const filters: { key: ReminderFilterKey; label: string }[] = [
-  { key: 'all', label: 'All Active' },
+const FILTERS: { key: ReminderFilterKey; label: string }[] = [
+  { key: 'all', label: 'Pending' },
   { key: 'today', label: 'Today' },
-  { key: 'tomorrow', label: 'Tomorrow' },
-  { key: 'scheduled', label: 'Upcoming' },
+  { key: 'scheduled', label: 'Scheduled' },
   { key: 'completed', label: 'Completed' },
 ];
 
 function getCount(reminders: Reminder[], key: ReminderFilterKey): number {
   const today = new Date().toISOString().split('T')[0];
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
   switch (key) {
     case 'all':
       return reminders.filter((r) => !r.is_completed).length;
     case 'today':
       return reminders.filter((r) => !r.is_completed && (!r.due_date || r.due_date <= today)).length;
-    case 'tomorrow':
-      return reminders.filter((r) => !r.is_completed && r.due_date === tomorrow).length;
     case 'scheduled':
-      return reminders.filter((r) => !r.is_completed && r.due_date && r.due_date > tomorrow).length;
+      return reminders.filter((r) => !r.is_completed && Boolean(r.due_date)).length;
     case 'completed':
       return reminders.filter((r) => r.is_completed).length;
   }
@@ -36,32 +32,29 @@ interface FilterTabsProps {
 
 export function FilterTabs({ activeFilter, onFilterChange, reminders }: FilterTabsProps) {
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-      {filters.map(({ key, label }) => {
+    <div
+      role="tablist"
+      aria-label="Filter reminders"
+      className="flex items-center gap-6 border-b border-border overflow-x-auto no-scrollbar"
+    >
+      {FILTERS.map(({ key, label }) => {
         const isActive = activeFilter === key;
         const count = getCount(reminders, key);
         return (
           <button
             key={key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
             onClick={() => onFilterChange(key)}
-            className={`shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-2 pb-3 text-[14px] border-b-2 transition-colors cursor-pointer ${
               isActive
-                ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                : 'bg-surface text-foreground-muted hover:text-foreground border border-border'
+                ? 'border-primary text-foreground font-semibold'
+                : 'border-transparent text-foreground-muted hover:text-foreground font-medium'
             }`}
           >
-            {label}
-            {count > 0 && (
-              <span
-                className={`inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full text-[10px] font-mono font-semibold px-1 ${
-                  isActive
-                    ? 'bg-primary-foreground/20 text-primary-foreground'
-                    : 'bg-surface-elevated text-foreground-muted'
-                }`}
-              >
-                {count}
-              </span>
-            )}
+            <span>{label}</span>
+            <span className="text-[12px] tabular-nums text-foreground-muted">{count}</span>
           </button>
         );
       })}

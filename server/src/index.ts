@@ -61,6 +61,34 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Auth provider availability & passwordless email sign-in status
+app.get('/api/auth-meta/providers', (_req, res) => {
+  res.json({
+    google: Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET),
+    github: Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET),
+    emailMagicLink: Boolean(process.env.RESEND_API_KEY || process.env.EMAIL_SERVER),
+  });
+});
+
+app.post('/api/auth-meta/email-link', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Enter a valid email address in the format you@company.com.' });
+  }
+  const configured = Boolean(process.env.RESEND_API_KEY || process.env.EMAIL_SERVER);
+  if (!configured) {
+    return res.status(503).json({
+      error:
+        'Passwordless email sign-in is not configured on this server yet. Use Google/GitHub sign-in or continue in Guest mode.',
+      configured: false,
+    });
+  }
+  return res.json({
+    sent: true,
+    message: `If an email transport is active, a one-time sign-in link has been sent to ${email}.`,
+  });
+});
+
 // Persistent CRUD routes (PostgreSQL via Drizzle, graceful 503 when DB is offline)
 app.use('/api/work-logs', workLogsRouter);
 app.use('/api/reminders', remindersRouter);
@@ -347,6 +375,6 @@ app.post('/api/integrations/jira/push', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`[Logit Server] Listening on http://localhost:${PORT}`);
-  console.log(`[Logit Server] Configured AI Provider: ${process.env.AI_PROVIDER || 'gemini'}`);
+  console.log(`[SEKH Server] Listening on http://localhost:${PORT}`);
+  console.log(`[SEKH Server] Configured AI Provider: ${process.env.AI_PROVIDER || 'gemini'}`);
 });

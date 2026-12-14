@@ -90,6 +90,8 @@ export const workLogs = pgTable('work_logs', {
   accomplishments: jsonb('accomplishments').$type<string[]>().default([]).notNull(),
   blockers: jsonb('blockers').$type<string[]>().default([]).notNull(),
   nextSteps: jsonb('next_steps').$type<ExtractedTodo[]>().default([]).notNull(),
+  source: varchar('source', { length: 20 }).$type<'voice' | 'text'>().default('text').notNull(),
+  isCompiled: boolean('is_compiled').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

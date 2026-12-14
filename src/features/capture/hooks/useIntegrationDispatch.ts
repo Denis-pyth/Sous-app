@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { TodoItem } from '../types';
-import type { Reminder } from '../../../lib/supabase';
+import type { Reminder } from '../../../types/reminder';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
@@ -157,8 +157,6 @@ export function useIntegrationDispatch() {
         user_id: 'guest',
         title: todo.title,
         notes: null,
-        type: 'standard',
-        meal_type: null,
         due_date: todo.due_date || todayDate,
         due_time: null,
         is_important: false,

@@ -118,6 +118,13 @@ Sous-app/
   - 1-click "Connect Google Calendar" in Settings + 1-click Calendar push buttons on `ReminderItem` and `ExtractedTodoList`.
   - Phase 4 Voice Polish: 60-second recording cap (`MAX_VOICE_SECONDS = 60`), live `0:14 / 1:00` countdown + progress bar, and optional 1-click **Auto-compile** toggle.
 
-### Next Up — Phase 5C: Live E2E Dogfooding, Branding & Production Deployment
-- [ ] **Phase 5C — Live E2E Dogfooding & Production Deployment:**
-  - Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`) and Gemini API key; finish remaining Sous → Logit branding cleanup (`package.json`, `BragDocumentModal`, `AuthGate`); deploy to production (Vercel + Render/Railway + managed Postgres).
+- [x] **Phase 5C (Frontend Redesign & SEKH Brand Implementation):**
+  - Unified brand identity to **SEKH** (*"Your work. Documented."*) with geometric `S` monogram mark (`public/sekh-mark.svg`, `SekhLogo.tsx`) and full design system documented in `.stitch/DESIGN.md`.
+  - Complete light (`#F8F8F5` / `#14583D`) & dark (`#151917` / `#6CC48E`) semantic token architecture (`src/index.css`, `ThemeProvider` with FOUC prevention & cross-tab sync) and `Plus Jakarta Sans` + `Inter` typography.
+  - Rebuilt responsive shell (`Layout.tsx`): compact `228px` desktop left sidebar (`Home`, `Journal`, `Reports`, `Reminders`, `Settings`), top search (`⌘K`) + global `QuickVoiceSheet`, and mobile bottom navigation.
+  - Rebuilt all screens: `HomeOverview.tsx`, dual equal-prominence Voice (pause/resume + waveform + 60s timer) & Write `Capture.tsx` with independent Save Note vs. Compile Standup, split-layout `/auth` (`Auth.tsx`: 1-click OAuth + passwordless email), `Journal` (`Home.tsx`: date rail, search, date filter, entry detail modal, inline edit, confirmed delete), `Reminders.tsx`, dedicated 5-format evidence-grounded `Reports.tsx`, and structured `Settings.tsx` (Account, Appearance, 4 OAuth integrations: Notion, Jira Cloud, Google Calendar, Slack, and Data & Export).
+  - Removed legacy `AuthGate.tsx`, `src/lib/supabase.ts`, and unused modal/timeline components; verified desktop (`1440×900`) and mobile (`390×844`) across Light & Dark themes.
+
+### Next Up — Phase 5D: Live Backend Dogfooding & Production Deployment
+- [ ] **Phase 5D — Live Backend Dogfooding & Production Deployment:**
+  - Boot client (`:5173`) + server (`:5000`) against live Postgres (`db:push`), Gemini API key, and OAuth credentials (Google, Slack, Notion, Jira Cloud, Google Calendar); deploy to production (Vercel + Render/Railway + managed Postgres).

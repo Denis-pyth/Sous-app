@@ -1,69 +1,233 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-heading: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+/*
+ * SEKH Design System — Warm Paper Light + Deep Pine Charcoal Dark
+ * Color scheme follows <meta name="color-scheme"> per Modern Web Guidance.
+ */
+:root {
+  color-scheme: light dark;
 
-  --color-background: #0C0C0D;
-  --color-surface: #161618;
-  --color-surface-elevated: #1E1E20;
-  --color-foreground: #EBEBEC;
-  --color-foreground-muted: #8B8B8E;
-  --color-primary: #5B8DEF;
-  --color-primary-hover: #759EF2;
-  --color-border: #2A2A2D;
-  --color-border-focus: #5B8DEF;
-  --color-destructive: #E5484D;
-  --color-destructive-muted: #3A1A1C;
-  --color-success: #30A46C;
-  --color-warning: #F5A623;
-
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  /* Light theme defaults (also fallback if light-dark() is unavailable) */
+  --sekh-bg: #F8F8F5;
+  --sekh-surface: #FFFFFF;
+  --sekh-surface-elevated: #F2F3EE;
+  --sekh-surface-subtle: #EEEEE9;
+  --sekh-fg: #1E2420;
+  --sekh-fg-muted: #5C655F;
+  --sekh-primary: #14583D;
+  --sekh-primary-hover: #0F4630;
+  --sekh-primary-fg: #FFFFFF;
+  --sekh-primary-subtle: #EAF2EC;
+  --sekh-primary-border: #C7DFCE;
+  --sekh-border: #E5E8E2;
+  --sekh-border-hover: #CFD5CC;
+  --sekh-border-focus: #14583D;
+  --sekh-destructive: #B92E2E;
+  --sekh-destructive-subtle: #FCEFEF;
+  --sekh-success: #166A48;
+  --sekh-success-subtle: #E8F4ED;
+  --sekh-warning: #9A5808;
+  --sekh-warning-subtle: #FDF5E6;
+  --sekh-shadow-sm: 0 1px 2px rgba(20, 32, 24, 0.04);
+  --sekh-shadow-md: 0 4px 14px rgba(20, 32, 24, 0.06);
+  --sekh-shadow-lg: 0 12px 32px rgba(20, 32, 24, 0.12);
 }
 
-/* Base */
-html, body, #root {
-  background-color: var(--color-background);
-  color: var(--color-foreground);
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --sekh-bg: #151917;
+  --sekh-surface: #1E2421;
+  --sekh-surface-elevated: #252D29;
+  --sekh-surface-subtle: #1A201D;
+  --sekh-fg: #F2F4F0;
+  --sekh-fg-muted: #9CA69F;
+  --sekh-primary: #6CC48E;
+  --sekh-primary-hover: #82D1A0;
+  --sekh-primary-fg: #0E1F15;
+  --sekh-primary-subtle: #1B3025;
+  --sekh-primary-border: #2B4B3A;
+  --sekh-border: #2D3631;
+  --sekh-border-hover: #3D4942;
+  --sekh-border-focus: #6CC48E;
+  --sekh-destructive: #F07575;
+  --sekh-destructive-subtle: #351D1E;
+  --sekh-success: #6CC48E;
+  --sekh-success-subtle: #1B3025;
+  --sekh-warning: #EAB052;
+  --sekh-warning-subtle: #322818;
+  --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.32);
+  --sekh-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --sekh-bg: #151917;
+    --sekh-surface: #1E2421;
+    --sekh-surface-elevated: #252D29;
+    --sekh-surface-subtle: #1A201D;
+    --sekh-fg: #F2F4F0;
+    --sekh-fg-muted: #9CA69F;
+    --sekh-primary: #6CC48E;
+    --sekh-primary-hover: #82D1A0;
+    --sekh-primary-fg: #0E1F15;
+    --sekh-primary-subtle: #1B3025;
+    --sekh-primary-border: #2B4B3A;
+    --sekh-border: #2D3631;
+    --sekh-border-hover: #3D4942;
+    --sekh-border-focus: #6CC48E;
+    --sekh-destructive: #F07575;
+    --sekh-destructive-subtle: #351D1E;
+    --sekh-success: #6CC48E;
+    --sekh-success-subtle: #1B3025;
+    --sekh-warning: #EAB052;
+    --sekh-warning-subtle: #322818;
+    --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
+    --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.32);
+    --sekh-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--sekh-bg);
+  --color-surface: var(--sekh-surface);
+  --color-surface-elevated: var(--sekh-surface-elevated);
+  --color-surface-subtle: var(--sekh-surface-subtle);
+  --color-foreground: var(--sekh-fg);
+  --color-foreground-muted: var(--sekh-fg-muted);
+  --color-primary: var(--sekh-primary);
+  --color-primary-hover: var(--sekh-primary-hover);
+  --color-primary-foreground: var(--sekh-primary-fg);
+  --color-primary-subtle: var(--sekh-primary-subtle);
+  --color-primary-border: var(--sekh-primary-border);
+  --color-border: var(--sekh-border);
+  --color-border-hover: var(--sekh-border-hover);
+  --color-border-focus: var(--sekh-border-focus);
+  --color-destructive: var(--sekh-destructive);
+  --color-destructive-muted: var(--sekh-destructive-subtle);
+  --color-success: var(--sekh-success);
+  --color-success-subtle: var(--sekh-success-subtle);
+  --color-warning: var(--sekh-warning);
+  --color-warning-subtle: var(--sekh-warning-subtle);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-sm: var(--sekh-shadow-sm);
+  --shadow-md: var(--sekh-shadow-md);
+  --shadow-lg: var(--sekh-shadow-lg);
+}
+
+/* Base defaults */
+html,
+body,
+#root {
+  background-color: var(--sekh-bg);
+  color: var(--sekh-fg);
   font-family: var(--font-sans);
+  min-height: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Shimmer animation for skeletons */
+h1,
+h2,
+h3,
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Consistent accessible focus outlines */
+:focus-visible {
+  outline: 2px solid var(--sekh-border-focus);
+  outline-offset: 2px;
+}
+
+/* Native <dialog> modal rules per Modern Web Guidance */
+dialog.sekh-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--sekh-border);
+  border-radius: 14px;
+  background-color: var(--sekh-surface);
+  color: var(--sekh-fg);
+  box-shadow: var(--sekh-shadow-lg);
+  max-width: calc(100dvw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+}
+
+dialog.sekh-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.sekh-dialog::backdrop {
+  background-color: rgba(15, 22, 18, 0.54);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Smooth shimmer for loading states */
 @keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 
 .skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    var(--color-surface) 0%,
-    var(--color-surface-elevated) 40%,
-    var(--color-surface) 80%
+    var(--sekh-surface) 0%,
+    var(--sekh-surface-elevated) 40%,
+    var(--sekh-surface) 80%
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
 
-/* Strikethrough animation for completed reminders */
-@keyframes strike-through {
-  from { width: 0; }
-  to { width: 100%; }
+/* Subtle voice recording bars */
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
-/* Reduce motion preference */
+.animate-voice-bar {
+  animation: voice-bar 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

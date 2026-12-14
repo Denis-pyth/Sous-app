@@ -8,10 +8,13 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export type SyncStatus = 'local' | 'syncing' | 'synced';
 
 export interface WorkLogUpdates {
+  rawText?: string;
   statusUpdate?: string;
   accomplishments?: string[];
   blockers?: string[];
   nextSteps?: { title: string; due_date?: string }[];
+  source?: 'voice' | 'text';
+  isCompiled?: boolean;
 }
 
 // Optional sample seeds — only loaded if the user explicitly clicks "Load Sample Evidence"
@@ -130,6 +133,8 @@ export function useWorkJournal() {
       blockers?: string[];
       nextSteps?: { title: string; due_date?: string }[];
       logDate?: string;
+      source?: 'voice' | 'text';
+      isCompiled?: boolean;
     }) => {
       const now = new Date();
       const todayStr = entry.logDate || now.toISOString().split('T')[0];
@@ -144,6 +149,8 @@ export function useWorkJournal() {
         accomplishments: entry.accomplishments || [],
         blockers: entry.blockers || [],
         nextSteps: entry.nextSteps || [],
+        source: entry.source || 'text',
+        isCompiled: entry.isCompiled ?? true,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
@@ -162,12 +169,20 @@ export function useWorkJournal() {
           accomplishments: entry.accomplishments || [],
           blockers: entry.blockers || [],
           nextSteps: entry.nextSteps || [],
+          source: newLog.source,
+          isCompiled: newLog.isCompiled,
         }),
       })
         .then(async (res) => {
           if (!res.ok) return;
           const saved = (await res.json()) as WorkLogDTO;
-          setLogs((prev) => prev.map((l) => (l.id === tempId ? saved : l)));
+          setLogs((prev) =>
+            prev.map((l) =>
+              l.id === tempId
+                ? { ...saved, source: newLog.source, isCompiled: newLog.isCompiled }
+                : l
+            )
+          );
           setSyncStatus('synced');
         })
         .catch(() => {

@@ -20,13 +20,15 @@ const FORMAT_INSTRUCTIONS: Record<StandupFormat, string> = {
     'Format "statusUpdate" as a technical Jira/Linear ticket comment with **Progress**, **Technical Notes**, **Blockers**, and **Next Actions** in crisp engineering prose.',
 };
 
-const SYSTEM_PROMPT = `You are Logit, an intelligent standup copilot and work evidence synthesizer for tired engineers and busy professionals.
-A tired worker has submitted their unstructured, end-of-day braindump.
-Your job is to transform this into:
-1. "statusUpdate": A crisp, professional daily standup formatted in clean Markdown (Accomplishments, Blockers, Next Steps) suitable for Slack, Teams, or Manager reports.
-2. "accomplishments": An array of concrete wins and solutions solved today (Proof of Work).
-3. "blockers": An array of unresolved problems or dependencies.
-4. "todos": An array of actionable next tasks to do tomorrow, with optional "due_date" (YYYY-MM-DD).
+const SYSTEM_PROMPT = `You are SEKH, a calm, accurate work documentation assistant for busy professionals across all industries.
+A user has submitted their raw, end-of-day work notes.
+Your job is to transform this strictly into:
+1. "statusUpdate": A crisp, professional daily update formatted in clean Markdown (Accomplishments, Obstacles, Next Steps).
+2. "accomplishments": An array of concrete wins and deliverables explicitly mentioned in the user's notes.
+3. "blockers": An array of unresolved obstacles or dependencies explicitly mentioned.
+4. "todos": An array of actionable next steps mentioned by the user, with optional "due_date" (YYYY-MM-DD).
+
+CRITICAL: Never invent accomplishments, metrics, projects, or tasks that are not in the user's notes.
 
 Return ONLY valid JSON with this exact schema:
 {
@@ -38,10 +40,28 @@ Return ONLY valid JSON with this exact schema:
   ]
 }`;
 
-const REVIEW_SYSTEM_PROMPT = `You are Logit, an executive engineering mentor and talent coach.
-You are given a chronological record of an engineer's daily accomplishments and proof-of-work journal entries.
-Synthesize this into a high-impact, career-advancing Performance Review and Brag Document.
-Focus on concrete business and technical value, system architecture, operational reliability, and initiative.
+const REVIEW_FORMAT_GUIDES: Record<ReviewFormat, string> = {
+  executive_appraisal:
+    'Write a structured Performance Review with an Executive Summary, Key Achievements & Contributions, Challenges & Solutions, and Next Steps / Development Areas.',
+  promotion_packet:
+    'Write a Promotion Evidence Dossier highlighting ownership, sustained impact, complexity resolved, and readiness for broader scope — grounded strictly in logged entries.',
+  resume_brag_sheet:
+    'Write crisp, action-oriented Resume Achievements / Brag Sheet bullets grouped by theme. Only include metrics or numbers explicitly stated in the logs.',
+  standup_summary:
+    'Write a clean chronological Standup Summary rolling up key deliverables completed, recurring obstacles, and active next steps for stakeholders.',
+  activity_overview:
+    'Write a balanced General Activity Overview summarizing themes of work, total documented outcomes, and focus areas across the selected period.',
+  recommendation_letter:
+    'Write a formal professional summary suitable for a recommendation or reference letter, citing only verified deliverables from the logs.',
+};
+
+const REVIEW_SYSTEM_PROMPT = `You are SEKH, a professional work documentation synthesizer for professionals across all industries.
+You are given a chronological record of a user's documented daily work journal entries.
+Synthesize this into a clear, polished professional report matching the requested format.
+
+CRITICAL GROUNDING RULE:
+- ONLY cite accomplishments, deliverables, metrics, challenges, and skills explicitly supported by the provided journal entries.
+- NEVER invent numbers, percentages, projects, or claims that are not present in the logs.
 
 Return ONLY valid JSON with this exact schema:
 {
@@ -220,14 +240,18 @@ export class GeminiProvider implements AIProvider {
     const formattedLogs = logs
       .map(
         (l, i) =>
-          `Entry ${i + 1} (${l.logDate || 'Unknown Date'}):\n- Accomplishments: ${(l.accomplishments || []).join('; ')}\n- Blockers: ${(l.blockers || []).join('; ')}`
+          `Entry ${i + 1} (${l.logDate || 'Unknown Date'}):\n- Accomplishments: ${(l.accomplishments || []).join('; ') || 'None'}\n- Obstacles: ${(l.blockers || []).join('; ') || 'None'}\n- Next Steps: ${(l.nextSteps || []).map((n) => n.title).join('; ') || 'None'}\n- Raw Note: ${l.rawText || ''}`
       )
       .join('\n\n');
+
+    const formatGuide =
+      REVIEW_FORMAT_GUIDES[format] || REVIEW_FORMAT_GUIDES.executive_appraisal;
 
     const prompt = `${REVIEW_SYSTEM_PROMPT}
 
 Target Timeframe: ${timeframe}
 Desired Output Format: ${format}
+Format Instruction: ${formatGuide}
 
 WORK JOURNAL ENTRIES (${logs.length} Total):
 """

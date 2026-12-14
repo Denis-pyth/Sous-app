@@ -3,7 +3,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 export const MAX_VOICE_SECONDS = 60;
 
-export type VoiceState = 'idle' | 'recording' | 'transcribing';
+export type VoiceState = 'idle' | 'recording' | 'paused' | 'transcribing';
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -36,6 +36,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [canPause, setCanPause] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -44,23 +45,48 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const speechRecRef = useRef<any>(null);
   const stopRef = useRef<() => void>(() => {});
 
-  const isSupported =
+  const hasMediaRecorder =
     typeof window !== 'undefined' &&
-    (Boolean(navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') ||
-      Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+    typeof MediaRecorder !== 'undefined';
 
-  const cleanupMedia = useCallback(() => {
+  const hasSpeechRec =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+
+  const isSupported = hasMediaRecorder || hasSpeechRec;
+
+  const stopTimer = useCallback(() => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+  }, []);
+
+  const startTimer = useCallback(() => {
+    stopTimer();
+    timerRef.current = window.setInterval(() => {
+      setElapsedSeconds((s) => {
+        const next = s + 1;
+        if (next >= MAX_VOICE_SECONDS) {
+          stopRef.current();
+        }
+        return next;
+      });
+    }, 1000);
+  }, [stopTimer]);
+
+  const cleanupMedia = useCallback(() => {
+    stopTimer();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     mediaRecorderRef.current = null;
     chunksRef.current = [];
-  }, []);
+    setCanPause(false);
+  }, [stopTimer]);
 
   useEffect(() => {
     return () => {
@@ -112,23 +138,16 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     };
 
     setElapsedSeconds(0);
+    setCanPause(false);
     setVoiceState('recording');
-    timerRef.current = window.setInterval(() => {
-      setElapsedSeconds((s) => {
-        const next = s + 1;
-        if (next >= MAX_VOICE_SECONDS) {
-          stopRef.current();
-        }
-        return next;
-      });
-    }, 1000);
+    startTimer();
     recognition.start();
-  }, [cleanupMedia, onTranscript]);
+  }, [cleanupMedia, onTranscript, startTimer]);
 
   const startRecording = useCallback(async () => {
     setVoiceError(null);
 
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (!hasMediaRecorder) {
       startBrowserSpeechFallback();
       return;
     }
@@ -141,6 +160,10 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       const recorder = new MediaRecorder(stream, { mimeType });
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
+
+      setCanPause(
+        typeof recorder.pause === 'function' && typeof recorder.resume === 'function'
+      );
 
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
@@ -163,6 +186,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
           const response = await fetch(`${API_BASE_URL}/api/capture/transcribe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({
               audioBase64,
               mimeType: mimeType.split(';')[0],
@@ -187,16 +211,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
 
       setElapsedSeconds(0);
       setVoiceState('recording');
-      timerRef.current = window.setInterval(() => {
-        setElapsedSeconds((s) => {
-          const next = s + 1;
-          if (next >= MAX_VOICE_SECONDS) {
-            stopRef.current();
-          }
-          return next;
-        });
-      }, 1000);
-
+      startTimer();
       recorder.start(250);
     } catch (err) {
       cleanupMedia();
@@ -207,7 +222,25 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       setVoiceError(msg);
       setVoiceState('idle');
     }
-  }, [cleanupMedia, onTranscript, startBrowserSpeechFallback]);
+  }, [cleanupMedia, hasMediaRecorder, onTranscript, startBrowserSpeechFallback, startTimer]);
+
+  const pauseRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state === 'recording' && typeof recorder.pause === 'function') {
+      recorder.pause();
+      stopTimer();
+      setVoiceState('paused');
+    }
+  }, [stopTimer]);
+
+  const resumeRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state === 'paused' && typeof recorder.resume === 'function') {
+      recorder.resume();
+      startTimer();
+      setVoiceState('recording');
+    }
+  }, [startTimer]);
 
   const stopRecording = useCallback(() => {
     if (speechRecRef.current) {
@@ -233,12 +266,20 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   }, [stopRecording]);
 
   const toggleRecording = useCallback(() => {
-    if (voiceState === 'recording') {
+    if (voiceState === 'recording' || voiceState === 'paused') {
       stopRecording();
     } else if (voiceState === 'idle') {
       startRecording();
     }
   }, [voiceState, startRecording, stopRecording]);
+
+  const togglePause = useCallback(() => {
+    if (voiceState === 'recording') {
+      pauseRecording();
+    } else if (voiceState === 'paused') {
+      resumeRecording();
+    }
+  }, [voiceState, pauseRecording, resumeRecording]);
 
   return {
     isSupported,
@@ -246,7 +287,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     elapsedSeconds,
     maxSeconds: MAX_VOICE_SECONDS,
     voiceError,
+    canPause,
+    startRecording,
+    stopRecording,
+    pauseRecording,
+    resumeRecording,
     toggleRecording,
+    togglePause,
     clearVoiceError: () => setVoiceError(null),
   };
 }

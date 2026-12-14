@@ -1,15 +1,16 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BookOpen, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, BookOpen, CheckCircle2 } from 'lucide-react';
 import { useAutosaveDraft } from '../hooks/useAutosaveDraft';
-import { useAuth } from '../hooks/useAuth';
 import { useCaptureMutation } from '../features/capture/hooks/useCaptureMutation';
 import { useIntegrationDispatch } from '../features/capture/hooks/useIntegrationDispatch';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
-import { BraindumpEditor } from '../features/capture/components/BraindumpEditor';
+import {
+  BraindumpEditor,
+  type CaptureMode,
+} from '../features/capture/components/BraindumpEditor';
 import { StandupResultCard } from '../features/capture/components/StandupResultCard';
 import { ExtractedTodoList } from '../features/capture/components/ExtractedTodoList';
-import { SignInModal } from '../components/SignInModal';
 import type { CaptureResult, TodoItem } from '../features/capture/types';
 import type { StandupFormat } from '../types/contracts';
 
@@ -17,12 +18,24 @@ const FORMAT_STORAGE_KEY = 'logit_standup_format';
 const AUTO_COMPILE_VOICE_KEY = 'logit_auto_compile_voice';
 
 export function Capture() {
-  const { user } = useAuth();
-  const [showSignInModal, setShowSignInModal] = useState(false);
-  const [signInPrompt, setSignInPrompt] = useState<{ title: string; description: string }>({
-    title: 'Sign in to save your work',
-    description: 'Keep your daily proof-of-work history permanently and sync across devices.',
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialMode: CaptureMode = searchParams.get('mode') === 'voice' ? 'voice' : 'write';
+  const [mode, setMode] = useState<CaptureMode>(initialMode);
+  const [entrySource, setEntrySource] = useState<'voice' | 'text'>(
+    initialMode === 'voice' ? 'voice' : 'text'
+  );
+
+  useEffect(() => {
+    const param = searchParams.get('mode');
+    if (param === 'voice' || param === 'write') {
+      setMode(param);
+    }
+  }, [searchParams]);
+
+  const handleModeChange = (next: CaptureMode) => {
+    setMode(next);
+    setSearchParams({ mode: next }, { replace: true });
+  };
 
   const {
     value: rawText,
@@ -87,26 +100,71 @@ export function Capture() {
   } = useIntegrationDispatch();
 
   const { addLog, updateLog } = useWorkJournal();
-  const [justLogged, setJustLogged] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
+
+  const handleTextChange = (next: string) => {
+    setRawText(next);
+    if (mode === 'write') {
+      setEntrySource('text');
+    }
+  };
+
+  const handleVoiceCaptured = (transcript: string) => {
+    setEntrySource('voice');
+    const nextText = !rawText.trim() ? transcript : `${rawText.trimEnd()}\n${transcript}`;
+    setRawText(nextText);
+  };
+
+  // Independent save without forcing AI compilation
+  const handleSaveRaw = () => {
+    const cleaned = rawText.trim();
+    if (!cleaned) return;
+
+    const extractedLines = cleaned
+      .split(/\n+/)
+      .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
+
+    const saved = addLog({
+      rawText: cleaned,
+      statusUpdate: cleaned,
+      accomplishments: extractedLines.slice(0, 6),
+      blockers: [],
+      nextSteps: [],
+      source: entrySource,
+      isCompiled: false,
+    });
+
+    setLastLoggedId(saved.id);
+    setSavedNotice('Note saved directly to your Work Journal.');
+    clearDraft();
+  };
 
   const handleProcess = (overrideText?: string) => {
     const textToProcess = typeof overrideText === 'string' ? overrideText : rawText;
-    captureMutation.mutate({ rawText: textToProcess, format: standupFormat }, {
-      onSuccess: (data) => {
-        setResult(data);
-        // Automatically preserve in Work Journal
-        const saved = addLog({
-          rawText: textToProcess,
-          statusUpdate: data.statusUpdate,
-          accomplishments: data.accomplishments || [],
-          blockers: data.blockers || [],
-          nextSteps: data.todos || [],
-        });
-        setLastLoggedId(saved.id);
-        setJustLogged(true);
-      },
-    });
+    if (!textToProcess.trim()) return;
+
+    setSavedNotice(null);
+    captureMutation.mutate(
+      { rawText: textToProcess, format: standupFormat },
+      {
+        onSuccess: (data) => {
+          setResult(data);
+          const saved = addLog({
+            rawText: textToProcess,
+            statusUpdate: data.statusUpdate,
+            accomplishments: data.accomplishments || [],
+            blockers: data.blockers || [],
+            nextSteps: data.todos || [],
+            source: entrySource,
+            isCompiled: true,
+          });
+          setLastLoggedId(saved.id);
+          setSavedNotice('Standup compiled and preserved in your Work Journal.');
+        },
+      }
+    );
   };
 
   const handleStatusUpdateChange = (nextStatus: string) => {
@@ -119,118 +177,110 @@ export function Capture() {
   const handleClear = () => {
     clearDraft();
     setResult(null);
-  };
-
-  const requireAuthFor = (actionName: string, callback: () => void) => {
-    if (!user) {
-      setSignInPrompt({
-        title: `Sign in to ${actionName}`,
-        description: `Create a free account to sync your work evidence to ${actionName} and keep your history safe.`,
-      });
-      setShowSignInModal(true);
-      return;
-    }
-    callback();
+    setSavedNotice(null);
   };
 
   return (
-    <div className="flex flex-col min-h-full max-w-2xl mx-auto px-4 sm:px-6 py-8">
+    <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
       {/* Page Header */}
-      <header className="mb-6 space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-          Daily Work Log
-        </h1>
-        <p className="text-[14px] text-foreground-muted">
-          Log what you accomplished, handled, or tackled today. Logit turns your raw notes into a crisp daily update and permanent proof of work.
-        </p>
+      <header className="space-y-2">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground-muted hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Back to Home</span>
+        </Link>
+
+        <div>
+          <h1 className="font-heading text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-foreground">
+            Capture your work
+          </h1>
+          <p className="text-[15px] text-foreground-muted mt-1">
+            Record a voice note or write freely — save directly to your journal or compile a structured update.
+          </p>
+        </div>
       </header>
 
-      {/* Editor & Input */}
-      <div className="space-y-6">
-        <BraindumpEditor
-          value={rawText}
-          onChange={setRawText}
-          format={standupFormat}
-          onFormatChange={handleFormatChange}
-          autoCompileVoice={autoCompileVoice}
-          onAutoCompileVoiceChange={handleAutoCompileVoiceChange}
-          onProcess={handleProcess}
-          onClear={handleClear}
-          isProcessing={captureMutation.isPending}
-          saveStatus={saveStatus}
-          hasRestoredDraft={hasRestoredDraft}
-          onDismissRestored={dismissRestoredNotice}
-          error={captureMutation.error?.message}
-        />
-
-        {/* Results view when generated */}
-        {result && (
-          <div className="space-y-6 pt-2 animate-in fade-in-50 duration-300">
-            {/* Auto-logged to Journal notification banner */}
-            {justLogged && (
-              <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
-                <div className="flex items-center gap-2 text-emerald-400">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span className="font-medium">
-                    Evidence automatically logged to your Work Journal!
-                  </span>
-                </div>
-                <Link
-                  to="/journal"
-                  className="flex items-center gap-1 font-semibold text-primary hover:underline"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>View Timeline →</span>
-                </Link>
-              </div>
-            )}
-
-            {/* Formatted Standup Card */}
-            <StandupResultCard
-              statusUpdate={result.statusUpdate}
-              onStatusUpdateChange={handleStatusUpdateChange}
-              onPushToSlack={() => pushToSlack('Daily Standup', result.statusUpdate)}
-              onPushToNotion={() => pushToNotion('Daily Work Log', result.statusUpdate)}
-              onPushToJira={() => pushToJira('Daily Work Log', result.statusUpdate)}
-              isPushingSlack={slackStatus.loading}
-              isSlackDone={slackStatus.done}
-              slackError={slackStatus.error}
-              isPushingNotion={notionStatus.loading}
-              isNotionDone={notionStatus.done}
-              notionError={notionStatus.error}
-              notionUrl={notionStatus.url}
-              isPushingJira={jiraStatus.loading}
-              isJiraDone={jiraStatus.done}
-              jiraError={jiraStatus.error}
-              jiraUrl={jiraStatus.url}
-              jiraIssueKey={jiraStatus.issueKey}
-            />
-
-            {/* Extracted To-dos List */}
-            {result.todos.length > 0 && (
-              <ExtractedTodoList
-                todos={result.todos}
-                onAddSelectedToReminders={(selected: TodoItem[]) => addTodosToReminders(selected)}
-                onPushSelectedToCalendar={(selected: TodoItem[]) => pushTodosToCalendar(selected)}
-                isAdding={remindersStatus.loading}
-                isDone={remindersStatus.done}
-                error={remindersStatus.error}
-                isPushingCalendar={calendarStatus.loading}
-                isCalendarDone={calendarStatus.done}
-                calendarError={calendarStatus.error}
-              />
-            )}
+      {/* Saved / Compiled Banner */}
+      {savedNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-success-subtle border border-primary-border text-[13px]"
+        >
+          <div className="flex items-center gap-2 text-success font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{savedNotice}</span>
           </div>
-        )}
-      </div>
+          <Link
+            to="/journal"
+            className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Open Journal →</span>
+          </Link>
+        </div>
+      )}
 
-      {/* Sign-In Trigger Modal */}
-      <SignInModal
-        isOpen={showSignInModal}
-        onClose={() => setShowSignInModal(false)}
-        title={signInPrompt.title}
-        description={signInPrompt.description}
+      {/* Dual Voice & Write Studio */}
+      <BraindumpEditor
+        mode={mode}
+        onModeChange={handleModeChange}
+        value={rawText}
+        onChange={handleTextChange}
+        onVoiceCaptured={handleVoiceCaptured}
+        format={standupFormat}
+        onFormatChange={handleFormatChange}
+        autoCompileVoice={autoCompileVoice}
+        onAutoCompileVoiceChange={handleAutoCompileVoiceChange}
+        onSaveRaw={handleSaveRaw}
+        onProcess={handleProcess}
+        onClear={handleClear}
+        isProcessing={captureMutation.isPending}
+        saveStatus={saveStatus}
+        hasRestoredDraft={hasRestoredDraft}
+        onDismissRestored={dismissRestoredNotice}
+        error={captureMutation.error?.message}
       />
+
+      {/* Generated Standup & Extracted Next Steps */}
+      {result && (
+        <div className="space-y-5 pt-2">
+          <StandupResultCard
+            statusUpdate={result.statusUpdate}
+            onStatusUpdateChange={handleStatusUpdateChange}
+            onPushToSlack={() => pushToSlack('Daily Standup', result.statusUpdate)}
+            onPushToNotion={() => pushToNotion('Daily Work Log', result.statusUpdate)}
+            onPushToJira={() => pushToJira('Daily Work Log', result.statusUpdate)}
+            isPushingSlack={slackStatus.loading}
+            isSlackDone={slackStatus.done}
+            slackError={slackStatus.error}
+            isPushingNotion={notionStatus.loading}
+            isNotionDone={notionStatus.done}
+            notionError={notionStatus.error}
+            notionUrl={notionStatus.url}
+            isPushingJira={jiraStatus.loading}
+            isJiraDone={jiraStatus.done}
+            jiraError={jiraStatus.error}
+            jiraUrl={jiraStatus.url}
+            jiraIssueKey={jiraStatus.issueKey}
+          />
+
+          {result.todos.length > 0 && (
+            <ExtractedTodoList
+              todos={result.todos}
+              onAddSelectedToReminders={(selected: TodoItem[]) => addTodosToReminders(selected)}
+              onPushSelectedToCalendar={(selected: TodoItem[]) => pushTodosToCalendar(selected)}
+              isAdding={remindersStatus.loading}
+              isDone={remindersStatus.done}
+              error={remindersStatus.error}
+              isPushingCalendar={calendarStatus.loading}
+              isCalendarDone={calendarStatus.done}
+              calendarError={calendarStatus.error}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

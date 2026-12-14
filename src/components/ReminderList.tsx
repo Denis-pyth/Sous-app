@@ -1,5 +1,5 @@
 import { ReminderItem } from './ReminderItem';
-import type { Reminder } from '../lib/supabase';
+import type { Reminder } from '../types/reminder';
 import type { ReminderFilterKey } from './FilterTabs';
 
 interface ReminderListProps {
@@ -18,28 +18,25 @@ function getEmptyMessage(filter: ReminderFilterKey): { title: string; subtitle: 
   switch (filter) {
     case 'all':
       return {
-        title: 'No active reminders',
-        subtitle: 'Add a new next step below or extract them from your daily braindump.',
+        title: 'No pending reminders',
+        subtitle:
+          'Add a follow-up above or extract next steps automatically when you compile a capture.',
       };
     case 'today':
       return {
-        title: 'All clear for today',
-        subtitle: 'No tasks due today. Everything is on schedule.',
-      };
-    case 'tomorrow':
-      return {
-        title: 'Nothing scheduled for tomorrow',
-        subtitle: 'Extract tasks from your daily work log to line up tomorrow’s priorities.',
+        title: 'Nothing due today',
+        subtitle: 'You are caught up on today’s scheduled tasks.',
       };
     case 'scheduled':
       return {
-        title: 'No upcoming scheduled tasks',
-        subtitle: 'Tasks with future due dates will appear here.',
+        title: 'No scheduled tasks',
+        subtitle: 'Add a due date to any reminder to keep upcoming deadlines visible here.',
       };
     case 'completed':
       return {
         title: 'No completed tasks yet',
-        subtitle: 'Checking off a reminder marks it done and rolls it into your daily journal evidence.',
+        subtitle:
+          'Checking off a task marks it complete and rolls it into today’s Work Journal.',
       };
   }
 }
@@ -57,12 +54,9 @@ export function ReminderList({
 }: ReminderListProps) {
   if (loading) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-[64px] rounded-xl bg-surface/50 border border-border animate-pulse"
-          />
+          <div key={i} className="h-16 rounded-xl skeleton-shimmer border border-border" />
         ))}
       </div>
     );
@@ -71,11 +65,9 @@ export function ReminderList({
   if (reminders.length === 0) {
     const msg = getEmptyMessage(filter);
     return (
-      <div className="flex flex-col items-center justify-center py-16 px-6 text-center rounded-2xl border border-dashed border-border/70 my-2">
-        <h3 className="text-sm font-semibold text-foreground mb-1">
-          {msg.title}
-        </h3>
-        <p className="text-xs text-foreground-muted max-w-xs leading-relaxed">
+      <div className="rounded-xl bg-surface border border-border py-12 px-6 text-center space-y-1.5 shadow-sm">
+        <h2 className="font-heading text-[16px] font-semibold text-foreground">{msg.title}</h2>
+        <p className="text-[14px] text-foreground-muted max-w-sm mx-auto leading-relaxed">
           {msg.subtitle}
         </p>
       </div>
@@ -83,7 +75,7 @@ export function ReminderList({
   }
 
   return (
-    <div className="space-y-1">
+    <div className="rounded-xl bg-surface border border-border divide-y divide-border overflow-hidden shadow-sm">
       {reminders.map((reminder) => (
         <ReminderItem
           key={reminder.id}

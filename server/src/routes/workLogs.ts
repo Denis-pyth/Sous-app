@@ -24,6 +24,8 @@ const createWorkLogSchema = z.object({
   accomplishments: z.array(z.string()).default([]),
   blockers: z.array(z.string()).default([]),
   nextSteps: z.array(todoSchema).default([]),
+  source: z.enum(['voice', 'text']).default('text'),
+  isCompiled: z.boolean().default(true),
 });
 
 const updateWorkLogSchema = z.object({
@@ -33,6 +35,8 @@ const updateWorkLogSchema = z.object({
   accomplishments: z.array(z.string()).optional(),
   blockers: z.array(z.string()).optional(),
   nextSteps: z.array(todoSchema).optional(),
+  source: z.enum(['voice', 'text']).optional(),
+  isCompiled: z.boolean().optional(),
 });
 
 const uuidSchema = z.string().uuid();
@@ -47,6 +51,8 @@ function toWorkLogDTO(row: WorkLog): WorkLogDTO {
     accomplishments: Array.isArray(row.accomplishments) ? row.accomplishments : [],
     blockers: Array.isArray(row.blockers) ? row.blockers : [],
     nextSteps: Array.isArray(row.nextSteps) ? row.nextSteps : [],
+    source: row.source === 'voice' ? 'voice' : 'text',
+    isCompiled: row.isCompiled ?? true,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt),
   };
@@ -121,6 +127,8 @@ router.post('/', async (req, res) => {
         accomplishments: parsed.data.accomplishments,
         blockers: parsed.data.blockers,
         nextSteps: parsed.data.nextSteps,
+        source: parsed.data.source,
+        isCompiled: parsed.data.isCompiled,
       })
       .returning();
 
