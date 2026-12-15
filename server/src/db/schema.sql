@@ -1,14 +1,11 @@
 -- =============================================================================
--- Sous Database Schema (PostgreSQL)
--- Supports: Auth.js, Work Evidence (Proof of Work), Reminders, & 3rd-Party Sync
+-- SEKH Database Schema (PostgreSQL — Heroku / Neon / Supabase / Local)
+-- Idempotent: safe to re-run without touching system extensions/views.
 -- =============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- -----------------------------------------------------------------------------
--- 1. AUTH.JS TABLES (Users, OAuth Accounts, Sessions, Verification)
--- -----------------------------------------------------------------------------
-
+-- 1. AUTH.JS TABLES
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(255),
@@ -19,9 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Stores connected login providers (Google, GitHub, Atlassian)
 CREATE TABLE IF NOT EXISTS accounts (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   type VARCHAR(50) NOT NULL,
   provider VARCHAR(50) NOT NULL,
@@ -33,14 +28,11 @@ CREATE TABLE IF NOT EXISTS accounts (
   scope TEXT,
   id_token TEXT,
   session_state TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE(provider, provider_account_id)
+  PRIMARY KEY (provider, provider_account_id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  session_token VARCHAR(255) UNIQUE NOT NULL,
+  session_token VARCHAR(255) PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires TIMESTAMPTZ NOT NULL
 );
@@ -52,10 +44,7 @@ CREATE TABLE IF NOT EXISTS verification_tokens (
   PRIMARY KEY (identifier, token)
 );
 
--- -----------------------------------------------------------------------------
--- 2. WORK LOGS & PROOF OF WORK (The Core Engine)
--- -----------------------------------------------------------------------------
-
+-- 2. WORK LOGS & PROOF OF WORK
 CREATE TABLE IF NOT EXISTS work_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -65,16 +54,18 @@ CREATE TABLE IF NOT EXISTS work_logs (
   accomplishments JSONB NOT NULL DEFAULT '[]'::jsonb,
   blockers JSONB NOT NULL DEFAULT '[]'::jsonb,
   next_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
+  source VARCHAR(20) NOT NULL DEFAULT 'text',
+  is_compiled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE work_logs ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'text';
+ALTER TABLE work_logs ADD COLUMN IF NOT EXISTS is_compiled BOOLEAN NOT NULL DEFAULT TRUE;
+
 CREATE INDEX IF NOT EXISTS idx_work_logs_user_date ON work_logs (user_id, log_date DESC);
 
--- -----------------------------------------------------------------------------
 -- 3. REMINDERS & ACTIONABLE TASKS
--- -----------------------------------------------------------------------------
-
 CREATE TABLE IF NOT EXISTS reminders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -86,28 +77,26 @@ CREATE TABLE IF NOT EXISTS reminders (
   is_important BOOLEAN NOT NULL DEFAULT FALSE,
   is_completed BOOLEAN NOT NULL DEFAULT FALSE,
   completed_at TIMESTAMPTZ,
-  source VARCHAR(50) NOT NULL DEFAULT 'manual', -- 'manual' | 'work_capture'
+  source VARCHAR(50) NOT NULL DEFAULT 'manual',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_reminders_user_due ON reminders (user_id, is_completed, due_date ASC);
 
--- -----------------------------------------------------------------------------
--- 4. THIRD-PARTY INTEGRATION CONNECTIONS (Jira, Notion, Slack)
--- -----------------------------------------------------------------------------
-
+-- 4. THIRD-PARTY INTEGRATION CONNECTIONS (Notion, Jira Cloud, Google Calendar, Slack)
 CREATE TABLE IF NOT EXISTS integration_connections (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider VARCHAR(50) NOT NULL, -- 'jira' | 'notion' | 'slack'
+  provider VARCHAR(50) NOT NULL,
   access_token TEXT NOT NULL,
   refresh_token TEXT,
   expires_at TIMESTAMPTZ,
   workspace_id VARCHAR(255),
-  domain VARCHAR(255), -- e.g. company.atlassian.net
-  metadata JSONB NOT NULL DEFAULT '{}'::jsonb, -- holds default Jira projectKey, Notion databaseId, etc.
+  domain VARCHAR(255),
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE(user_id, provider)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_provider ON integration_connections (user_id, provider);
