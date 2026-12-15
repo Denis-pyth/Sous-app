@@ -55,11 +55,60 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     activeProvider: process.env.AI_PROVIDER || 'gemini',
-    activeModel: process.env.AI_MODEL || 'gemini-2.5-flash',
+    activeModel: process.env.AI_MODEL || 'gemini-3.5-flash-lite',
     dbConfigured: Boolean(process.env.DATABASE_URL),
     timestamp: new Date().toISOString(),
   });
 });
+
+/**
+ * Convert raw AI SDK / provider errors into calm, user-safe messages.
+ * Full details remain logged on the server for debugging.
+ */
+function toPublicAIError(
+  err: unknown,
+  action: 'compile' | 'transcribe' | 'report'
+): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('api key is missing') || lower.includes('api_key')) {
+    return {
+      status: 503,
+      message: 'AI processing is temporarily unavailable. You can still save your note directly to your Journal.',
+    };
+  }
+  if (lower.includes('429') || lower.includes('rate limit') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message: 'SEKH is experiencing high demand right now. Please try again in a moment.',
+    };
+  }
+  if (lower.includes('could not detect any speech')) {
+    return {
+      status: 400,
+      message: 'We could not hear any speech in that recording. Please try speaking a little closer to your microphone.',
+    };
+  }
+
+  switch (action) {
+    case 'transcribe':
+      return {
+        status: 502,
+        message: 'Could not transcribe your voice note right now. Please try again or switch to Write Text.',
+      };
+    case 'report':
+      return {
+        status: 502,
+        message: 'Could not generate your AI report right now. Please try again shortly.',
+      };
+    default:
+      return {
+        status: 502,
+        message: 'Could not compile your update right now. Your draft is safely saved locally — try again shortly or save it directly to your Journal.',
+      };
+  }
+}
 
 // Auth provider availability & passwordless email sign-in status
 app.get('/api/auth-meta/providers', (_req, res) => {
@@ -113,10 +162,10 @@ app.post('/api/capture', async (req, res) => {
 
     res.json(response);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to process work capture';
-    console.error('[POST /api/capture] AI Processing Error:', message);
-    // Fail gracefully with a clear descriptive error message
-    res.status(500).json({ error: message });
+    const rawMessage = err instanceof Error ? err.message : 'Failed to process work capture';
+    console.error('[POST /api/capture] AI Processing Error:', rawMessage);
+    const { status, message } = toPublicAIError(err, 'compile');
+    res.status(status).json({ error: message });
   }
 });
 
@@ -139,9 +188,10 @@ app.post('/api/capture/transcribe', async (req, res) => {
     const transcript = await provider.transcribeAudio(audioBase64, mimeType || 'audio/webm');
     res.json({ transcript });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to transcribe voice note';
-    console.error('[POST /api/capture/transcribe] Error:', message);
-    res.status(500).json({ error: message });
+    const rawMessage = err instanceof Error ? err.message : 'Failed to transcribe voice note';
+    console.error('[POST /api/capture/transcribe] Error:', rawMessage);
+    const { status, message } = toPublicAIError(err, 'transcribe');
+    res.status(status).json({ error: message });
   }
 });
 
@@ -155,9 +205,10 @@ app.post('/api/work-logs/generate-review', async (req, res) => {
 
     res.json(review);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to generate review';
-    console.error('[POST /api/work-logs/generate-review] Error:', message);
-    res.status(500).json({ error: message });
+    const rawMessage = err instanceof Error ? err.message : 'Failed to generate review';
+    console.error('[POST /api/work-logs/generate-review] Error:', rawMessage);
+    const { status, message } = toPublicAIError(err, 'report');
+    res.status(status).json({ error: message });
   }
 });
 

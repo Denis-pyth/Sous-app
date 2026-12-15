@@ -135,7 +135,7 @@ export class GeminiProvider implements AIProvider {
   private apiKey: string;
   private modelName: string;
 
-  constructor(apiKey: string, modelName: string = 'gemini-2.5-flash') {
+  constructor(apiKey: string, modelName: string = 'gemini-3.5-flash-lite') {
     this.apiKey = apiKey;
     this.modelName = modelName;
   }
