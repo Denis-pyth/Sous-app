@@ -27,16 +27,20 @@ export function useCaptureMutation() {
         headers: {
           'Content-Type': 'application/json',
         },
+        credentials: 'include',
         body: JSON.stringify(payload),
       }).catch(() => {
         throw new Error(
-          `Cannot connect to backend server at ${API_BASE_URL}. Ensure the server is running (npm run dev in server/).`
+          'SEKH is momentarily reconnecting. Your draft is safely saved locally — please try again in a few seconds.'
         );
       });
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || `Server responded with error status ${response.status}`);
+        throw new Error(
+          errData.error ||
+            'Could not compile your update right now. Your draft is safely saved locally — please try again shortly.'
+        );
       }
 
       const data: CaptureResponse = await response.json();

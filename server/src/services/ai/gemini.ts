@@ -140,6 +140,41 @@ export class GeminiProvider implements AIProvider {
     this.modelName = modelName;
   }
 
+  private async runWithRetry<T>(
+    genAI: GoogleGenerativeAI,
+    generationConfig: Record<string, unknown>,
+    fn: (model: ReturnType<GoogleGenerativeAI['getGenerativeModel']>) => Promise<T>
+  ): Promise<T> {
+    const fallbackModel =
+      this.modelName === 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash' : 'gemini-3.5-flash-lite';
+    const attempts = [this.modelName, this.modelName, fallbackModel];
+    let lastError: unknown;
+
+    for (let i = 0; i < attempts.length; i++) {
+      const targetModel = attempts[i];
+      try {
+        const model = genAI.getGenerativeModel({
+          model: targetModel,
+          generationConfig: generationConfig as any,
+        });
+        return await fn(model);
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('high demand') ||
+          msg.includes('overloaded') ||
+          msg.includes('429');
+        if (!isTransient || i === attempts.length - 1) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1200 * (i + 1)));
+      }
+    }
+    throw lastError;
+  }
+
   async processBraindump(
     rawText: string,
     format: StandupFormat = 'concise_slack'
@@ -151,18 +186,17 @@ export class GeminiProvider implements AIProvider {
     }
 
     const genAI = new GoogleGenerativeAI(this.apiKey);
-    const model = genAI.getGenerativeModel({
-      model: this.modelName,
-      generationConfig: {
+    const formatGuide = FORMAT_INSTRUCTIONS[format] || FORMAT_INSTRUCTIONS.concise_slack;
+    const prompt = `${SYSTEM_PROMPT}\n\nSTYLE INSTRUCTION:\n${formatGuide}\n\nUSER BRAINDUMP:\n"""\n${rawText}\n"""`;
+    const result = await this.runWithRetry(
+      genAI,
+      {
         responseMimeType: 'application/json',
         responseSchema: CAPTURE_RESPONSE_SCHEMA,
         temperature: 0.3,
       },
-    });
-
-    const formatGuide = FORMAT_INSTRUCTIONS[format] || FORMAT_INSTRUCTIONS.concise_slack;
-    const prompt = `${SYSTEM_PROMPT}\n\nSTYLE INSTRUCTION:\n${formatGuide}\n\nUSER BRAINDUMP:\n"""\n${rawText}\n"""`;
-    const result = await model.generateContent(prompt);
+      (model) => model.generateContent(prompt)
+    );
     const textResponse = result.response.text();
 
     if (!textResponse) {
@@ -190,24 +224,22 @@ export class GeminiProvider implements AIProvider {
     }
 
     const genAI = new GoogleGenerativeAI(this.apiKey);
-    const model = genAI.getGenerativeModel({
-      model: this.modelName,
-      generationConfig: {
-        temperature: 0.1,
-      },
-    });
-
-    const result = await model.generateContent([
-      {
-        text: 'Transcribe this spoken work update accurately into clean, punctuated text. Preserve technical terms, ticket keys, numbers, and names. Remove filler words like "um" or "uh". Return ONLY the plain transcript text with no preamble or commentary.',
-      },
-      {
-        inlineData: {
-          mimeType: mimeType || 'audio/webm',
-          data: audioBase64,
-        },
-      },
-    ]);
+    const result = await this.runWithRetry(
+      genAI,
+      { temperature: 0.1 },
+      (model) =>
+        model.generateContent([
+          {
+            text: 'Transcribe this spoken work update accurately into clean, punctuated text. Preserve technical terms, ticket keys, numbers, and names. Remove filler words like "um" or "uh". Return ONLY the plain transcript text with no preamble or commentary.',
+          },
+          {
+            inlineData: {
+              mimeType: mimeType || 'audio/webm',
+              data: audioBase64,
+            },
+          },
+        ])
+    );
 
     const transcript = result.response.text()?.trim() || '';
     if (!transcript) {
@@ -228,15 +260,6 @@ export class GeminiProvider implements AIProvider {
     }
 
     const genAI = new GoogleGenerativeAI(this.apiKey);
-    const model = genAI.getGenerativeModel({
-      model: this.modelName,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: REVIEW_RESPONSE_SCHEMA,
-        temperature: 0.4,
-      },
-    });
-
     const formattedLogs = logs
       .map(
         (l, i) =>
@@ -258,7 +281,15 @@ WORK JOURNAL ENTRIES (${logs.length} Total):
 ${formattedLogs || 'No specific past entries.'}
 """`;
 
-    const result = await model.generateContent(prompt);
+    const result = await this.runWithRetry(
+      genAI,
+      {
+        responseMimeType: 'application/json',
+        responseSchema: REVIEW_RESPONSE_SCHEMA,
+        temperature: 0.4,
+      },
+      (model) => model.generateContent(prompt)
+    );
     const textResponse = result.response.text();
 
     if (!textResponse) {

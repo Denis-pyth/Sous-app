@@ -78,10 +78,16 @@ function toPublicAIError(
       message: 'AI processing is temporarily unavailable. You can still save your note directly to your Journal.',
     };
   }
-  if (lower.includes('429') || lower.includes('rate limit') || lower.includes('quota')) {
+  if (
+    lower.includes('429') ||
+    lower.includes('503') ||
+    lower.includes('high demand') ||
+    lower.includes('rate limit') ||
+    lower.includes('quota')
+  ) {
     return {
-      status: 429,
-      message: 'SEKH is experiencing high demand right now. Please try again in a moment.',
+      status: 503,
+      message: 'SEKH is experiencing high demand right now. Your draft is safely saved locally — please try again in a few seconds.',
     };
   }
   if (lower.includes('could not detect any speech')) {
