@@ -35,8 +35,7 @@ function getEmptyMessage(filter: ReminderFilterKey): { title: string; subtitle: 
     case 'completed':
       return {
         title: 'No completed tasks yet',
-        subtitle:
-          'Checking off a task marks it complete and rolls it into today’s Work Journal.',
+        subtitle: 'Checking off a task automatically logs it into today’s Work Journal.',
       };
   }
 }
@@ -56,7 +55,7 @@ export function ReminderList({
     return (
       <div className="space-y-2.5">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-16 rounded-xl skeleton-shimmer border border-border" />
+          <div key={i} className="h-14 rounded-[8px] skeleton-shimmer border border-line" />
         ))}
       </div>
     );
@@ -65,9 +64,9 @@ export function ReminderList({
   if (reminders.length === 0) {
     const msg = getEmptyMessage(filter);
     return (
-      <div className="rounded-xl bg-surface border border-border py-12 px-6 text-center space-y-1.5 shadow-sm">
-        <h2 className="font-heading text-[16px] font-semibold text-foreground">{msg.title}</h2>
-        <p className="text-[14px] text-foreground-muted max-w-sm mx-auto leading-relaxed">
+      <div className="rounded-[10px] border border-dashed border-line py-12 px-6 text-center space-y-1.5">
+        <h2 className="text-[14.5px] font-semibold text-ink">{msg.title}</h2>
+        <p className="text-[13px] text-ink-muted max-w-sm mx-auto leading-relaxed">
           {msg.subtitle}
         </p>
       </div>
@@ -75,7 +74,7 @@ export function ReminderList({
   }
 
   return (
-    <div className="rounded-xl bg-surface border border-border divide-y divide-border overflow-hidden shadow-sm">
+    <div className="divide-y divide-line border-t border-b border-line">
       {reminders.map((reminder) => (
         <ReminderItem
           key={reminder.id}

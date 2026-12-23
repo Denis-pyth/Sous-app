@@ -77,6 +77,7 @@ export function Reminders() {
     } catch {
       // ignore
     }
+    window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
   }, []);
 
   const hydrateReminders = useCallback(async () => {
@@ -332,7 +333,6 @@ export function Reminders() {
       }
     })();
 
-    // Sort priority items first within active views
     if (filter !== 'completed') {
       return [...list].sort((a, b) => Number(b.is_important) - Number(a.is_important));
     }
@@ -340,34 +340,39 @@ export function Reminders() {
   }, [reminders, filter]);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
-      <header>
-        <h1 className="font-heading text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-foreground">
-          Reminders
-        </h1>
-        <p className="text-[15px] text-foreground-muted mt-1">
-          Track next steps and follow-ups. Checking off a task automatically rolls it into today&apos;s Journal.
-        </p>
+    <div className="max-w-[920px] mx-auto px-4 sm:px-8 py-6 lg:py-8 space-y-6">
+      {/* Header: Reminders + Segmented Filter */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-ink">
+            Reminders
+          </h1>
+          <p className="text-[13.5px] text-ink-secondary mt-0.5">
+            Completed tasks automatically roll into today&apos;s Work Journal.
+          </p>
+        </div>
+
+        <FilterTabs activeFilter={filter} onFilterChange={setFilter} reminders={reminders} />
       </header>
 
-      {/* Inline Add Reminder Composer */}
+      {/* Full-width Inline Quick-Add Bar */}
       <AddReminderBar onAdd={handleAdd} />
 
       {/* Auto-Rolled Notification */}
       {justRolledTask && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-success-subtle border border-primary-border text-[13px]"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[8px] bg-accent-bg border border-accent-border text-[13px]"
         >
-          <div className="flex items-center gap-2 text-success font-medium">
+          <div className="flex items-center gap-2 text-accent font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
-              <strong>&ldquo;{justRolledTask}&rdquo;</strong> rolled into today&apos;s Journal.
+              <strong>&ldquo;{justRolledTask}&rdquo;</strong> logged to today&apos;s Journal.
             </span>
           </div>
           <Link
             to="/journal"
-            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
+            className="inline-flex items-center gap-1 font-semibold text-accent hover:underline shrink-0"
           >
             <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
             <span>View Journal →</span>
@@ -379,10 +384,10 @@ export function Reminders() {
       {calendarFeedback && (
         <div
           role="status"
-          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl border text-[13px] ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-[8px] border text-[13px] ${
             calendarFeedback.type === 'success'
-              ? 'bg-success-subtle border-primary-border text-success'
-              : 'bg-destructive-muted border-destructive/25 text-destructive'
+              ? 'bg-accent-bg border-accent-border text-accent'
+              : 'bg-danger-bg border-danger/25 text-danger'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -397,7 +402,7 @@ export function Reminders() {
               className="inline-flex items-center gap-1 font-semibold underline shrink-0"
             >
               <span>Open event</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           ) : calendarFeedback.type === 'error' ? (
             <Link to="/settings" className="font-semibold underline shrink-0">
@@ -407,10 +412,7 @@ export function Reminders() {
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <FilterTabs activeFilter={filter} onFilterChange={setFilter} reminders={reminders} />
-
-      {/* Reminder List */}
+      {/* Open Hairline-Divided Task List */}
       <ReminderList
         reminders={filteredReminders}
         loading={false}
@@ -423,7 +425,6 @@ export function Reminders() {
         pushingCalendarId={pushingCalendarId}
       />
 
-      {/* Edit Modal */}
       {editingReminder && (
         <EditReminderModal
           reminder={editingReminder}

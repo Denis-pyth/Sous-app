@@ -35,7 +35,7 @@ export function FilterTabs({ activeFilter, onFilterChange, reminders }: FilterTa
     <div
       role="tablist"
       aria-label="Filter reminders"
-      className="flex items-center gap-6 border-b border-border overflow-x-auto no-scrollbar"
+      className="inline-flex items-center p-0.5 rounded-[8px] bg-surface-2 border border-line overflow-x-auto max-w-full no-scrollbar"
     >
       {FILTERS.map(({ key, label }) => {
         const isActive = activeFilter === key;
@@ -47,14 +47,14 @@ export function FilterTabs({ activeFilter, onFilterChange, reminders }: FilterTa
             role="tab"
             aria-selected={isActive}
             onClick={() => onFilterChange(key)}
-            className={`shrink-0 inline-flex items-center gap-2 pb-3 text-[14px] border-b-2 transition-colors cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
               isActive
-                ? 'border-primary text-foreground font-semibold'
-                : 'border-transparent text-foreground-muted hover:text-foreground font-medium'
+                ? 'bg-surface text-ink font-semibold shadow-sm'
+                : 'text-ink-muted hover:text-ink font-medium'
             }`}
           >
             <span>{label}</span>
-            <span className="text-[12px] tabular-nums text-foreground-muted">{count}</span>
+            <span className="sekh-tabular text-[11px] text-ink-muted">{count}</span>
           </button>
         );
       })}
