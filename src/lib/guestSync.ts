@@ -5,8 +5,10 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 export const JOURNAL_STORAGE_KEY = 'sous_work_journal_entries';
 export const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
-export const GUEST_FIRST_SEEN_KEY = 'sekh_guest_first_seen_at';
-export const GUEST_LAST_NUDGE_KEY = 'sekh_guest_last_nudge_at';
+export const GUEST_ACTIVE_MS_KEY = 'sekh_guest_active_ms';
+export const GUEST_LAST_NUDGE_ACTIVE_MS_KEY = 'sekh_guest_last_nudge_active_ms';
+export const LEGACY_GUEST_FIRST_SEEN_KEY = 'sekh_guest_first_seen_at';
+export const LEGACY_GUEST_LAST_NUDGE_KEY = 'sekh_guest_last_nudge_at';
 export const DATA_SYNCED_EVENT = 'sekh:data-synced';
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,8 +82,10 @@ function writeJsonArray<T>(key: string, items: T[]): void {
 
 export function clearGuestTimers(): void {
   try {
-    localStorage.removeItem(GUEST_FIRST_SEEN_KEY);
-    localStorage.removeItem(GUEST_LAST_NUDGE_KEY);
+    localStorage.removeItem(GUEST_ACTIVE_MS_KEY);
+    localStorage.removeItem(GUEST_LAST_NUDGE_ACTIVE_MS_KEY);
+    localStorage.removeItem(LEGACY_GUEST_FIRST_SEEN_KEY);
+    localStorage.removeItem(LEGACY_GUEST_LAST_NUDGE_KEY);
   } catch {
     // ignore
   }

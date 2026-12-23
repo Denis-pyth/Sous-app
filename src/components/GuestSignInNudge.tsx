@@ -1,21 +1,25 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, ArrowRight } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useAuth } from '../hooks/useAuth';
 import {
-  GUEST_FIRST_SEEN_KEY,
-  GUEST_LAST_NUDGE_KEY,
+  GUEST_ACTIVE_MS_KEY,
+  GUEST_LAST_NUDGE_ACTIVE_MS_KEY,
+  LEGACY_GUEST_FIRST_SEEN_KEY,
+  LEGACY_GUEST_LAST_NUDGE_KEY,
   JOURNAL_STORAGE_KEY,
   REMINDERS_STORAGE_KEY,
 } from '../lib/guestSync';
 
-const NUDGE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
-const HARD_GATE_MS = 3 * 60 * 60 * 1000; // 3 hours
+const TICK_INTERVAL_MS = 15 * 1000; // 15 seconds
+const IDLE_CUTOFF_MS = 2 * 60 * 1000; // stop counting after 2 min of no interaction
+const NUDGE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes active
+const HARD_GATE_MS = 3 * 60 * 60 * 1000; // 3 hours active
 
 type NudgeMode = 'none' | 'soft' | 'gate';
 
-function readTimestamp(key: string): number {
+function readNumber(key: string): number {
   try {
     const raw = localStorage.getItem(key);
     const parsed = raw ? Number(raw) : 0;
@@ -25,57 +29,89 @@ function readTimestamp(key: string): number {
   }
 }
 
-function writeTimestamp(key: string, value: number): void {
+function writeNumber(key: string, value: number): void {
   try {
-    localStorage.setItem(key, String(value));
+    localStorage.setItem(key, String(Math.max(0, Math.round(value))));
   } catch {
     // ignore storage errors
+  }
+}
+
+function clearLegacyWallClockKeys(): void {
+  try {
+    localStorage.removeItem(LEGACY_GUEST_FIRST_SEEN_KEY);
+    localStorage.removeItem(LEGACY_GUEST_LAST_NUDGE_KEY);
+  } catch {
+    // ignore
   }
 }
 
 export function GuestSignInNudge() {
   const { isAuthenticated, loading } = useAuth();
   const [mode, setMode] = useState<NudgeMode>('none');
+  const lastInteractionRef = useRef<number>(Date.now());
 
-  const evaluate = useCallback(() => {
+  const evaluateThreshold = useCallback((activeMs: number) => {
+    if (activeMs >= HARD_GATE_MS) {
+      setMode('gate');
+      return;
+    }
+
+    if (activeMs >= NUDGE_INTERVAL_MS) {
+      const lastNudgeActiveMs = readNumber(GUEST_LAST_NUDGE_ACTIVE_MS_KEY);
+      if (activeMs - lastNudgeActiveMs >= NUDGE_INTERVAL_MS) {
+        setMode('soft');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    // Clear legacy idle wall-clock timestamps so users aren't locked out by open background tabs
+    clearLegacyWallClockKeys();
+
     if (loading || isAuthenticated) {
       setMode('none');
       return;
     }
 
-    const now = Date.now();
-    let firstSeen = readTimestamp(GUEST_FIRST_SEEN_KEY);
-    if (!firstSeen) {
-      firstSeen = now;
-      writeTimestamp(GUEST_FIRST_SEEN_KEY, firstSeen);
-      return;
+    lastInteractionRef.current = Date.now();
+    evaluateThreshold(readNumber(GUEST_ACTIVE_MS_KEY));
+
+    const recordInteraction = () => {
+      lastInteractionRef.current = Date.now();
+    };
+
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'input',
+      'scroll',
+      'touchstart',
+    ];
+    for (const evt of events) {
+      window.addEventListener(evt, recordInteraction, { passive: true });
     }
 
-    const elapsed = now - firstSeen;
-    if (elapsed >= HARD_GATE_MS) {
-      setMode('gate');
-      return;
-    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastInteractionRef.current > IDLE_CUTOFF_MS) return;
 
-    if (elapsed >= NUDGE_INTERVAL_MS) {
-      const lastNudge = readTimestamp(GUEST_LAST_NUDGE_KEY);
-      if (!lastNudge || now - lastNudge >= NUDGE_INTERVAL_MS) {
-        setMode('soft');
+      const nextActiveMs = readNumber(GUEST_ACTIVE_MS_KEY) + TICK_INTERVAL_MS;
+      writeNumber(GUEST_ACTIVE_MS_KEY, nextActiveMs);
+      evaluateThreshold(nextActiveMs);
+    }, TICK_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(timer);
+      for (const evt of events) {
+        window.removeEventListener(evt, recordInteraction);
       }
-    }
-  }, [loading, isAuthenticated]);
-
-  useEffect(() => {
-    evaluate();
-    if (loading || isAuthenticated) return;
-
-    const timer = window.setInterval(evaluate, 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, [evaluate, loading, isAuthenticated]);
+    };
+  }, [evaluateThreshold, loading, isAuthenticated]);
 
   const handleContinueAsGuest = () => {
     if (mode === 'gate') return;
-    writeTimestamp(GUEST_LAST_NUDGE_KEY, Date.now());
+    writeNumber(GUEST_LAST_NUDGE_ACTIVE_MS_KEY, readNumber(GUEST_ACTIVE_MS_KEY));
     setMode('none');
   };
 
@@ -124,17 +160,17 @@ export function GuestSignInNudge() {
       title={isGate ? 'Sign in free to keep going' : 'Keep your work backed up'}
       description={
         isGate
-          ? 'You have been using SEKH as a guest for over 3 hours. Sign in free to sync your local journal across devices and unlock higher AI limits.'
+          ? 'You have been actively using SEKH as a guest for over 3 hours. Sign in free to sync your local journal across devices and unlock higher AI limits.'
           : 'Sign in free to sync your journal across devices and unlock higher AI limits.'
       }
-      maxWidthClass="w-full max-w-md"
+      maxWidthClass="max-w-md"
     >
       <div className="space-y-3">
         <Link
           to="/auth"
           onClick={() => {
             if (!isGate) {
-              writeTimestamp(GUEST_LAST_NUDGE_KEY, Date.now());
+              writeNumber(GUEST_LAST_NUDGE_ACTIVE_MS_KEY, readNumber(GUEST_ACTIVE_MS_KEY));
               setMode('none');
             }
           }}

@@ -22,13 +22,14 @@ export function ModalDialog({
   onClose,
   title,
   description,
-  maxWidthClass = 'w-full max-w-md',
+  maxWidthClass = 'max-w-md',
   lightDismiss = true,
   preventClose = false,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = `dialog-title-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const resolvedMaxWidthClass = maxWidthClass.replace(/\bw-full\b/g, '').trim();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -103,7 +104,7 @@ export function ModalDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className={`sekh-dialog ${maxWidthClass}`}
+      className={`sekh-dialog ${resolvedMaxWidthClass}`}
       {...(lightDismiss && !preventClose ? ({ closedby: 'any' } as Record<string, string>) : {})}
     >
       <div className="flex flex-col max-h-[calc(100dvh-2rem)]">

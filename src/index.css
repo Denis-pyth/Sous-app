@@ -163,28 +163,36 @@ h3,
   outline-offset: 2px;
 }
 
-/* Native <dialog> modal rules per Modern Web Guidance */
-dialog.sekh-dialog {
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--sekh-border);
-  border-radius: 14px;
-  background-color: var(--sekh-surface);
-  color: var(--sekh-fg);
-  box-shadow: var(--sekh-shadow-lg);
-  max-width: calc(100dvw - 2rem);
-  max-height: calc(100dvh - 2rem);
-  overflow: visible;
-}
+/* Native <dialog> modal rules inside @layer components so Tailwind max-w-* utilities win */
+@layer components {
+  dialog.sekh-dialog {
+    margin: auto;
+    padding: 0;
+    width: calc(100dvw - 2rem);
+    border: 1px solid var(--sekh-border);
+    border-radius: 14px;
+    background-color: var(--sekh-surface);
+    color: var(--sekh-fg);
+    box-shadow: var(--sekh-shadow-lg);
+    max-width: calc(100dvw - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow: visible;
+  }
 
-dialog.sekh-dialog:modal {
-  overscroll-behavior: contain;
-}
+  dialog.sekh-dialog:focus,
+  dialog.sekh-dialog:focus-visible {
+    outline: none;
+  }
 
-dialog.sekh-dialog::backdrop {
-  background-color: rgba(15, 22, 18, 0.54);
-  overflow: hidden;
-  overscroll-behavior: contain;
+  dialog.sekh-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.sekh-dialog::backdrop {
+    background-color: rgba(15, 22, 18, 0.54);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Smooth shimmer for loading states */
