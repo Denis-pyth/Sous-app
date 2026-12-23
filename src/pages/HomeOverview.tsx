@@ -12,9 +12,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
+import { DATA_SYNCED_EVENT, REMINDERS_STORAGE_KEY } from '../lib/guestSync';
 import type { Reminder } from '../types/reminder';
-
-const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
@@ -41,13 +40,18 @@ export function HomeOverview() {
   const [reminders, setReminders] = useState<Reminder[]>(() => loadLocalReminders());
 
   useEffect(() => {
+    const refreshReminders = () => setReminders(loadLocalReminders());
     const onStorage = (e: StorageEvent) => {
       if (e.key === REMINDERS_STORAGE_KEY) {
-        setReminders(loadLocalReminders());
+        refreshReminders();
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(DATA_SYNCED_EVENT, refreshReminders);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(DATA_SYNCED_EVENT, refreshReminders);
+    };
   }, []);
 
   const firstName = user?.name?.trim().split(/\s+/)[0] || null;

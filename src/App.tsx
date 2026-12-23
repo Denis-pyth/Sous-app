@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './hooks/useAuth';
 import { Layout } from './components/Layout';
 import { HomeOverview } from './pages/HomeOverview';
 import { Home as JournalPage } from './pages/Home';
@@ -10,23 +11,25 @@ import { Auth } from './pages/Auth';
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* Dedicated Split-Layout Auth Route */}
-        <Route path="/auth" element={<Auth />} />
-        <Route path="/login" element={<Navigate to="/auth" replace />} />
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* Dedicated Split-Layout Auth Route */}
+          <Route path="/auth" element={<Auth />} />
+          <Route path="/login" element={<Navigate to="/auth" replace />} />
 
-        {/* Main SEKH Application Shell */}
-        <Route element={<Layout />}>
-          <Route index element={<HomeOverview />} />
-          <Route path="capture" element={<Capture />} />
-          <Route path="journal" element={<JournalPage />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="reminders" element={<Reminders />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+          {/* Main SEKH Application Shell */}
+          <Route element={<Layout />}>
+            <Route index element={<HomeOverview />} />
+            <Route path="capture" element={<Capture />} />
+            <Route path="journal" element={<JournalPage />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="reminders" element={<Reminders />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

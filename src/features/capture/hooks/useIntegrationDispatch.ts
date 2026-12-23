@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { useAuth } from '../../../hooks/useAuth';
+import { REMINDERS_STORAGE_KEY } from '../../../lib/guestSync';
 import type { TodoItem } from '../types';
 import type { Reminder } from '../../../types/reminder';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
 
 export interface DispatchStatus {
   loading: boolean;
@@ -14,6 +15,7 @@ export interface DispatchStatus {
 }
 
 export function useIntegrationDispatch() {
+  const { isAuthenticated } = useAuth();
   const [notionStatus, setNotionStatus] = useState<DispatchStatus>({
     loading: false,
     done: false,
@@ -172,39 +174,41 @@ export function useIntegrationDispatch() {
         JSON.stringify([...newReminders, ...existing])
       );
 
-      // Background sync batch to PostgreSQL if available
-      fetch(`${API_BASE_URL}/api/reminders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          items: todos.map((t) => ({
-            title: t.title,
-            dueDate: t.due_date || todayDate,
-            source: 'work_capture',
-          })),
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) return;
-          const data = await res.json();
-          if (!Array.isArray(data.reminders)) return;
-          const savedByTitle = new Map<string, any>();
-          for (const r of data.reminders) savedByTitle.set(r.title, r);
-          const currentRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
-          const current: Reminder[] = currentRaw ? JSON.parse(currentRaw) : [];
-          const reconciled = current.map((item) => {
-            const match = savedByTitle.get(item.title);
-            if (match && item.id.startsWith('rem-')) {
-              return { ...item, id: match.id, user_id: match.userId };
-            }
-            return item;
-          });
-          localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reconciled));
+      // Background sync batch to PostgreSQL only when authenticated
+      if (isAuthenticated) {
+        fetch(`${API_BASE_URL}/api/reminders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            items: todos.map((t) => ({
+              title: t.title,
+              dueDate: t.due_date || todayDate,
+              source: 'work_capture',
+            })),
+          }),
         })
-        .catch(() => {
-          // offline resilient
-        });
+          .then(async (res) => {
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!Array.isArray(data.reminders)) return;
+            const savedByTitle = new Map<string, any>();
+            for (const r of data.reminders) savedByTitle.set(r.title, r);
+            const currentRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
+            const current: Reminder[] = currentRaw ? JSON.parse(currentRaw) : [];
+            const reconciled = current.map((item) => {
+              const match = savedByTitle.get(item.title);
+              if (match && item.id.startsWith('rem-')) {
+                return { ...item, id: match.id, user_id: match.userId };
+              }
+              return item;
+            });
+            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reconciled));
+          })
+          .catch(() => {
+            // offline resilient
+          });
+      }
 
       setRemindersStatus({ loading: false, done: true, error: null });
       setTimeout(() => setRemindersStatus((s) => ({ ...s, done: false })), 3000);

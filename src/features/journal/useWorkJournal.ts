@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useAuth } from '../../hooks/useAuth';
+import { DATA_SYNCED_EVENT, JOURNAL_STORAGE_KEY, UUID_REGEX } from '../../lib/guestSync';
 import type { WorkLogDTO, GroupedWorkLogs, JournalDateGroup } from './types';
 
-const STORAGE_KEY = 'sous_work_journal_entries';
+const STORAGE_KEY = JOURNAL_STORAGE_KEY;
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type SyncStatus = 'local' | 'syncing' | 'synced';
 
@@ -60,6 +61,7 @@ const DEFAULT_SEED_LOGS: WorkLogDTO[] = [
 ];
 
 export function useWorkJournal() {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const [logs, setLogs] = useState<WorkLogDTO[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -86,43 +88,71 @@ export function useWorkJournal() {
     }
   }, [logs]);
 
-  // Hydrate from PostgreSQL backend if reachable
-  useEffect(() => {
-    let cancelled = false;
-    async function hydrateFromServer() {
-      setSyncStatus('syncing');
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/work-logs`, {
-          credentials: 'include',
-        });
-        if (!res.ok) {
-          if (!cancelled) setSyncStatus('local');
-          return;
-        }
-        const data = (await res.json()) as { logs?: WorkLogDTO[] };
-        if (cancelled || !Array.isArray(data.logs)) return;
-
-        setLogs((localLogs) => {
-          const serverLogs = data.logs!;
-          const serverIds = new Set(serverLogs.map((l) => l.id));
-          // Keep any unsynced local-only logs alongside server records
-          const unsyncedLocal = localLogs.filter(
-            (l) => !UUID_REGEX.test(l.id) && !serverIds.has(l.id)
-          );
-          const merged = [...unsyncedLocal, ...serverLogs];
-          merged.sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '') || b.createdAt.localeCompare(a.createdAt));
-          return merged;
-        });
-        setSyncStatus('synced');
-      } catch {
-        if (!cancelled) setSyncStatus('local');
-      }
+  // Hydrate from PostgreSQL backend only when signed in
+  const hydrateFromServer = useCallback(async () => {
+    if (authLoading || !isAuthenticated) {
+      setSyncStatus('local');
+      return;
     }
-    hydrateFromServer();
-    return () => {
-      cancelled = true;
+    setSyncStatus('syncing');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/work-logs`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        setSyncStatus('local');
+        return;
+      }
+      const data = (await res.json()) as { logs?: WorkLogDTO[] };
+      if (!Array.isArray(data.logs)) return;
+
+      setLogs((localLogs) => {
+        const serverLogs = data.logs!;
+        const serverIds = new Set(serverLogs.map((l) => l.id));
+        const unsyncedLocal = localLogs.filter(
+          (l) => !UUID_REGEX.test(l.id) && !serverIds.has(l.id)
+        );
+        const merged = [...unsyncedLocal, ...serverLogs];
+        merged.sort(
+          (a, b) =>
+            (b.logDate || '').localeCompare(a.logDate || '') ||
+            b.createdAt.localeCompare(a.createdAt)
+        );
+        return merged;
+      });
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus('local');
+    }
+  }, [authLoading, isAuthenticated]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated) {
+      setSyncStatus('local');
+      // Refresh state from localStorage in case user signed out
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        const parsed = stored ? JSON.parse(stored) : [];
+        if (Array.isArray(parsed)) {
+          setLogs(parsed);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    void hydrateFromServer();
+
+    const onSynced = () => {
+      void hydrateFromServer();
     };
-  }, []);
+    window.addEventListener(DATA_SYNCED_EVENT, onSynced);
+    return () => {
+      window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
+    };
+  }, [authLoading, isAuthenticated, hydrateFromServer]);
 
   // Add a new work log entry (optimistic local + background DB sync)
   const addLog = useCallback(
@@ -157,41 +187,43 @@ export function useWorkJournal() {
 
       setLogs((prev) => [newLog, ...prev]);
 
-      // Background sync to PostgreSQL
-      fetch(`${API_BASE_URL}/api/work-logs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          logDate: todayStr,
-          rawText: entry.rawText,
-          statusUpdate: entry.statusUpdate,
-          accomplishments: entry.accomplishments || [],
-          blockers: entry.blockers || [],
-          nextSteps: entry.nextSteps || [],
-          source: newLog.source,
-          isCompiled: newLog.isCompiled,
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) return;
-          const saved = (await res.json()) as WorkLogDTO;
-          setLogs((prev) =>
-            prev.map((l) =>
-              l.id === tempId
-                ? { ...saved, source: newLog.source, isCompiled: newLog.isCompiled }
-                : l
-            )
-          );
-          setSyncStatus('synced');
+      // Background sync to PostgreSQL only when authenticated
+      if (isAuthenticated) {
+        fetch(`${API_BASE_URL}/api/work-logs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            logDate: todayStr,
+            rawText: entry.rawText,
+            statusUpdate: entry.statusUpdate,
+            accomplishments: entry.accomplishments || [],
+            blockers: entry.blockers || [],
+            nextSteps: entry.nextSteps || [],
+            source: newLog.source,
+            isCompiled: newLog.isCompiled,
+          }),
         })
-        .catch(() => {
-          // Offline / DB not running — localStorage copy is preserved
-        });
+          .then(async (res) => {
+            if (!res.ok) return;
+            const saved = (await res.json()) as WorkLogDTO;
+            setLogs((prev) =>
+              prev.map((l) =>
+                l.id === tempId
+                  ? { ...saved, source: newLog.source, isCompiled: newLog.isCompiled }
+                  : l
+              )
+            );
+            setSyncStatus('synced');
+          })
+          .catch(() => {
+            // Offline / DB not running — localStorage copy is preserved
+          });
+      }
 
       return newLog;
     },
-    []
+    [isAuthenticated]
   );
 
   // Edit an existing work log entry (optimistic local + background DB sync)
@@ -209,7 +241,7 @@ export function useWorkJournal() {
       )
     );
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/work-logs/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -223,13 +255,13 @@ export function useWorkJournal() {
           // offline resilient
         });
     }
-  }, []);
+  }, [isAuthenticated]);
 
   // Delete a work log entry
   const deleteLog = useCallback((id: string) => {
     setLogs((prev) => prev.filter((log) => log.id !== id));
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/work-logs/${id}`, {
         method: 'DELETE',
         credentials: 'include',
@@ -237,7 +269,7 @@ export function useWorkJournal() {
         // offline resilient
       });
     }
-  }, []);
+  }, [isAuthenticated]);
 
   // Import logs from a JSON backup (deduplicating by id)
   const importLogs = useCallback((incoming: WorkLogDTO[]): number => {
@@ -387,8 +419,8 @@ export function useWorkJournal() {
         }
       });
 
-      // Background sync rolled-in update
-      if (updatedExisting && UUID_REGEX.test((updatedExisting as WorkLogDTO).id)) {
+      // Background sync rolled-in update only when authenticated
+      if (isAuthenticated && updatedExisting && UUID_REGEX.test((updatedExisting as WorkLogDTO).id)) {
         const target = updatedExisting as WorkLogDTO;
         fetch(`${API_BASE_URL}/api/work-logs/${target.id}`, {
           method: 'PATCH',
@@ -396,7 +428,7 @@ export function useWorkJournal() {
           credentials: 'include',
           body: JSON.stringify({ accomplishments: target.accomplishments }),
         }).catch(() => {});
-      } else if (createdNew) {
+      } else if (isAuthenticated && createdNew) {
         const target = createdNew as WorkLogDTO;
         fetch(`${API_BASE_URL}/api/work-logs`, {
           method: 'POST',
@@ -419,7 +451,7 @@ export function useWorkJournal() {
           .catch(() => {});
       }
     },
-    []
+    [isAuthenticated]
   );
 
   return {

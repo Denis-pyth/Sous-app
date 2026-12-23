@@ -5,13 +5,13 @@ import { FilterTabs, type ReminderFilterKey } from '../components/FilterTabs';
 import { ReminderList } from '../components/ReminderList';
 import { AddReminderBar } from '../components/AddReminderBar';
 import { EditReminderModal, type ReminderUpdates } from '../components/EditReminderModal';
+import { useAuth } from '../hooks/useAuth';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
+import { DATA_SYNCED_EVENT, REMINDERS_STORAGE_KEY, UUID_REGEX } from '../lib/guestSync';
 import type { Reminder } from '../types/reminder';
 import type { ReminderDTO } from '../types/contracts';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const REMINDERS_STORAGE_KEY = 'sous_local_reminders';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function dtoToReminder(dto: ReminderDTO): Reminder {
   return {
@@ -32,6 +32,7 @@ function dtoToReminder(dto: ReminderDTO): Reminder {
 }
 
 export function Reminders() {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const [filter, setFilter] = useState<ReminderFilterKey>('all');
   const { rollCompletedTaskIntoJournal } = useWorkJournal();
   const [justRolledTask, setJustRolledTask] = useState<string | null>(null);
@@ -65,40 +66,57 @@ export function Reminders() {
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function hydrate() {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/reminders`, {
-          credentials: 'include',
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as { reminders?: ReminderDTO[] };
-        if (cancelled || !Array.isArray(data.reminders)) return;
+  const hydrateReminders = useCallback(async () => {
+    if (authLoading || !isAuthenticated) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reminders`, {
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { reminders?: ReminderDTO[] };
+      if (!Array.isArray(data.reminders)) return;
 
-        const serverReminders = data.reminders.map(dtoToReminder);
-        setReminders((localItems) => {
-          const serverIds = new Set(serverReminders.map((r) => r.id));
-          const unsyncedLocal = localItems.filter(
-            (r) => !UUID_REGEX.test(r.id) && !serverIds.has(r.id)
-          );
-          const merged = [...unsyncedLocal, ...serverReminders];
-          try {
-            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(merged));
-          } catch {
-            // ignore
-          }
-          return merged;
-        });
-      } catch {
-        // Offline / local-first mode
-      }
+      const serverReminders = data.reminders.map(dtoToReminder);
+      setReminders((localItems) => {
+        const serverIds = new Set(serverReminders.map((r) => r.id));
+        const unsyncedLocal = localItems.filter(
+          (r) => !UUID_REGEX.test(r.id) && !serverIds.has(r.id)
+        );
+        const merged = [...unsyncedLocal, ...serverReminders];
+        try {
+          localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+        return merged;
+      });
+    } catch {
+      // Offline / local-first mode
     }
-    hydrate();
-    return () => {
-      cancelled = true;
+  }, [authLoading, isAuthenticated]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated) {
+      try {
+        const stored = localStorage.getItem(REMINDERS_STORAGE_KEY);
+        const parsed = stored ? JSON.parse(stored) : [];
+        if (Array.isArray(parsed)) setReminders(parsed);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    void hydrateReminders();
+    const onSynced = () => {
+      void hydrateReminders();
     };
-  }, []);
+    window.addEventListener(DATA_SYNCED_EVENT, onSynced);
+    return () => {
+      window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
+    };
+  }, [authLoading, isAuthenticated, hydrateReminders]);
 
   const handleToggleComplete = async (id: string, completed: boolean) => {
     const target = reminders.find((r) => r.id === id);
@@ -120,7 +138,7 @@ export function Reminders() {
       setTimeout(() => setJustRolledTask(null), 5000);
     }
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/reminders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -134,7 +152,7 @@ export function Reminders() {
     const updated = reminders.map((r) => (r.id === id ? { ...r, is_important: important } : r));
     saveLocalReminders(updated);
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/reminders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -148,7 +166,7 @@ export function Reminders() {
     const updated = reminders.filter((r) => r.id !== id);
     saveLocalReminders(updated);
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/reminders/${id}`, {
         method: 'DELETE',
         credentials: 'include',
@@ -176,31 +194,33 @@ export function Reminders() {
 
     saveLocalReminders([newReminder, ...reminders]);
 
-    fetch(`${API_BASE_URL}/api/reminders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        title,
-        dueDate: dueDate || null,
-        dueTime: dueTime || null,
-        source: 'manual',
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const saved = dtoToReminder((await res.json()) as ReminderDTO);
-        setReminders((prev) => {
-          const next = prev.map((r) => (r.id === tempId ? saved : r));
-          try {
-            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(next));
-          } catch {
-            // ignore
-          }
-          return next;
-        });
+    if (isAuthenticated) {
+      fetch(`${API_BASE_URL}/api/reminders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          title,
+          dueDate: dueDate || null,
+          dueTime: dueTime || null,
+          source: 'manual',
+        }),
       })
-      .catch(() => {});
+        .then(async (res) => {
+          if (!res.ok) return;
+          const saved = dtoToReminder((await res.json()) as ReminderDTO);
+          setReminders((prev) => {
+            const next = prev.map((r) => (r.id === tempId ? saved : r));
+            try {
+              localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSaveEdit = (id: string, updates: ReminderUpdates) => {
@@ -217,7 +237,7 @@ export function Reminders() {
     );
     saveLocalReminders(updated);
 
-    if (UUID_REGEX.test(id)) {
+    if (isAuthenticated && UUID_REGEX.test(id)) {
       fetch(`${API_BASE_URL}/api/reminders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
