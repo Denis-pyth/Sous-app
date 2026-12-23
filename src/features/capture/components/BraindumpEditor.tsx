@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -10,7 +10,6 @@ import {
   Square,
   Pause,
   Play,
-  SquarePen,
   BookmarkCheck,
 } from 'lucide-react';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
@@ -37,19 +36,13 @@ interface BraindumpEditorProps {
   onDismissRestored: () => void;
   error?: string | null;
   errorRequiresAuth?: boolean;
+  resetNonce?: number;
 }
 
 const FORMAT_PRESETS: { id: StandupFormat; label: string }[] = [
-  { id: 'concise_slack', label: 'Concise update' },
-  { id: 'detailed_manager', label: 'Detailed report' },
-  { id: 'jira_comment', label: 'Ticket note' },
-];
-
-const QUICK_STARTERS = [
-  'Cleared client deliverables and sent final proposal for review',
-  'Resolved supplier logistics delay and updated delivery schedule',
-  'Completed site inspection and documented compliance sign-off',
-  'Fixed authentication edge case and verified production rollout',
+  { id: 'concise_slack', label: 'Concise Slack' },
+  { id: 'detailed_manager', label: 'Detailed Manager' },
+  { id: 'jira_comment', label: 'Jira Comment' },
 ];
 
 export function BraindumpEditor({
@@ -71,10 +64,8 @@ export function BraindumpEditor({
   onDismissRestored,
   error,
   errorRequiresAuth = false,
+  resetNonce = 0,
 }: BraindumpEditorProps) {
-  const voiceTabRef = useRef<HTMLButtonElement>(null);
-  const writeTabRef = useRef<HTMLButtonElement>(null);
-
   const handleVoiceTranscript = useCallback(
     (transcript: string) => {
       onVoiceCaptured(transcript);
@@ -94,10 +85,19 @@ export function BraindumpEditor({
     voiceError,
     voiceRequiresAuth,
     canPause,
+    audioLevels,
+    hasLiveAudioMeter,
     toggleRecording,
     togglePause,
+    resetVoice,
     clearVoiceError,
   } = useVoiceDictation(handleVoiceTranscript);
+
+  useEffect(() => {
+    if (resetNonce > 0) {
+      resetVoice();
+    }
+  }, [resetNonce, resetVoice]);
 
   const formattedTimer = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
     elapsedSeconds % 60
@@ -117,77 +117,16 @@ export function BraindumpEditor({
     }
   };
 
-  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      const next: CaptureMode = mode === 'voice' ? 'write' : 'voice';
-      onModeChange(next);
-      (next === 'voice' ? voiceTabRef : writeTabRef).current?.focus();
-    }
-  };
-
-  const appendStarter = (starter: string) => {
-    if (!value.trim()) {
-      onChange(starter);
-    } else {
-      onChange(`${value}\n- ${starter}`);
-    }
-  };
-
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0;
   const isActiveRecording = voiceState === 'recording' || voiceState === 'paused';
 
   return (
-    <div className="space-y-5">
-      {/* Equal-Prominence Segmented Mode Switch (Voice Recording | Write Text) */}
-      <div
-        role="tablist"
-        aria-label="Capture method"
-        onKeyDown={handleTabKeyDown}
-        className="grid grid-cols-2 p-1 rounded-xl bg-surface border border-border shadow-sm"
-      >
-        <button
-          ref={voiceTabRef}
-          id="tab-voice"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'voice'}
-          tabIndex={mode === 'voice' ? 0 : -1}
-          onClick={() => onModeChange('voice')}
-          className={`min-h-[44px] flex items-center justify-center gap-2 rounded-lg text-[14px] font-semibold transition-colors duration-150 cursor-pointer ${
-            mode === 'voice'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-foreground-muted hover:text-foreground'
-          }`}
-        >
-          <Mic className="w-4 h-4" aria-hidden="true" />
-          <span>Voice Recording</span>
-        </button>
-
-        <button
-          ref={writeTabRef}
-          id="tab-write"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'write'}
-          tabIndex={mode === 'write' ? 0 : -1}
-          onClick={() => onModeChange('write')}
-          className={`min-h-[44px] flex items-center justify-center gap-2 rounded-lg text-[14px] font-semibold transition-colors duration-150 cursor-pointer ${
-            mode === 'write'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-foreground-muted hover:text-foreground'
-          }`}
-        >
-          <SquarePen className="w-4 h-4" aria-hidden="true" />
-          <span>Write Text</span>
-        </button>
-      </div>
-
+    <div className="space-y-4">
       {/* Restored Draft Notice */}
       {hasRestoredDraft && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-primary-subtle border border-primary-border text-[13px] text-primary"
+          className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[8px] bg-accent-bg border border-accent-border text-[13px] text-accent"
         >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -196,273 +135,209 @@ export function BraindumpEditor({
           <button
             type="button"
             onClick={onDismissRestored}
-            className="text-foreground-muted hover:text-foreground font-medium underline cursor-pointer shrink-0"
+            className="text-ink-muted hover:text-ink font-medium underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Voice Recording Panel */}
+      {/* Compact Voice Recorder Bar (shown prominently in Voice mode) */}
       {mode === 'voice' && (
         <div
           role="tabpanel"
           aria-labelledby="tab-voice"
-          className="space-y-4"
+          className="rounded-[10px] bg-surface border border-line p-4 space-y-3"
         >
-          <div className="rounded-xl bg-surface border border-border p-8 sm:p-10 shadow-sm flex flex-col items-center text-center">
-            {!isVoiceSupported ? (
-              <div className="space-y-3 max-w-sm">
-                <p className="text-[15px] font-medium text-foreground">
-                  Voice recording is unavailable in this browser.
-                </p>
-                <p className="text-[14px] text-foreground-muted">
-                  Switch to Write Text to type your work notes instead.
-                </p>
+          {!isVoiceSupported ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-[13.5px] text-ink-secondary">
+                Voice recording is unavailable in this browser. Switch to Write mode instead.
+              </p>
+              <button
+                type="button"
+                onClick={() => onModeChange('write')}
+                className="px-3.5 py-2 rounded-[8px] bg-cta-bg text-cta-fg text-[13px] font-semibold cursor-pointer shrink-0"
+              >
+                Switch to Write
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-3.5">
+                {/* Circular Record / Stop Button */}
                 <button
                   type="button"
-                  onClick={() => onModeChange('write')}
-                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer"
+                  onClick={toggleRecording}
+                  disabled={isProcessing || voiceState === 'transcribing'}
+                  aria-label={
+                    isActiveRecording ? 'Stop recording and transcribe' : 'Start voice recording'
+                  }
+                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 disabled:opacity-50 ${
+                    isActiveRecording
+                      ? 'bg-danger text-white'
+                      : 'bg-accent-bg border border-accent-border text-accent hover:bg-cta-bg hover:text-cta-fg'
+                  }`}
                 >
-                  Switch to Write Text
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Main Record / Stop Button */}
-                <div className="flex items-center gap-4">
-                  {isActiveRecording && canPause && (
-                    <button
-                      type="button"
-                      onClick={togglePause}
-                      aria-label={voiceState === 'paused' ? 'Resume recording' : 'Pause recording'}
-                      className="w-12 h-12 rounded-full border border-border bg-surface hover:bg-surface-elevated text-foreground flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      {voiceState === 'paused' ? (
-                        <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-                      ) : (
-                        <Pause className="w-5 h-5" aria-hidden="true" />
-                      )}
-                    </button>
+                  {voiceState === 'transcribing' ? (
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  ) : isActiveRecording ? (
+                    <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+                  ) : (
+                    <Mic className="w-5 h-5" aria-hidden="true" />
                   )}
+                </button>
 
+                {isActiveRecording && canPause && (
                   <button
                     type="button"
-                    onClick={toggleRecording}
-                    disabled={isProcessing || voiceState === 'transcribing'}
-                    aria-label={
-                      isActiveRecording
-                        ? 'Stop recording and transcribe'
-                        : 'Start voice recording'
-                    }
-                    className={`w-20 h-20 rounded-full flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 disabled:opacity-50 ${
-                      isActiveRecording
-                        ? 'bg-destructive text-white shadow-md'
-                        : 'bg-primary hover:bg-primary-hover text-primary-foreground shadow-sm'
-                    }`}
+                    onClick={togglePause}
+                    aria-label={voiceState === 'paused' ? 'Resume recording' : 'Pause recording'}
+                    className="w-9 h-9 rounded-full border border-line bg-surface-2 hover:border-line-focus text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   >
-                    {voiceState === 'transcribing' ? (
-                      <Loader2 className="w-7 h-7 animate-spin" aria-hidden="true" />
-                    ) : isActiveRecording ? (
-                      <Square className="w-6 h-6 fill-current" aria-hidden="true" />
+                    {voiceState === 'paused' ? (
+                      <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                     ) : (
-                      <Mic className="w-7 h-7" aria-hidden="true" />
+                      <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
                   </button>
+                )}
+
+                {/* Timer & Status */}
+                <div className="min-w-0 flex-1">
+                  <p className="sekh-tabular text-[16px] font-semibold text-ink leading-none">
+                    {formattedTimer}{' '}
+                    <span className="text-[12.5px] font-normal text-ink-muted">
+                      / {formattedMax}
+                    </span>
+                  </p>
+                  <p className="text-[12.5px] text-ink-muted mt-1">
+                    {voiceState === 'recording'
+                      ? 'Recording — tap stop when finished'
+                      : voiceState === 'paused'
+                      ? 'Paused — resume or tap stop'
+                      : voiceState === 'transcribing'
+                      ? 'Transcribing audio…'
+                      : 'Tap the mic to record your update'}
+                  </p>
                 </div>
 
-                {/* Live Audio Bars */}
-                {voiceState === 'recording' && (
-                  <div
-                    className="flex items-center justify-center gap-1.5 h-8 mt-5"
-                    aria-hidden="true"
-                  >
-                    {[0, 120, 240, 80, 300, 160, 40, 200, 100].map((delay, i) => (
+                {/* Live Mic-Reactive Waveform */}
+                <div
+                  aria-hidden="true"
+                  className="flex items-center gap-[3px] h-7 shrink-0 ml-auto"
+                >
+                  {audioLevels.map((level, i) => {
+                    const useFallbackAnim = voiceState === 'recording' && !hasLiveAudioMeter;
+                    return (
                       <span
                         key={i}
-                        className="w-1 h-7 rounded-full bg-primary animate-voice-bar"
-                        style={{ animationDelay: `${delay}ms` }}
+                        className={`w-[3px] h-7 rounded-full origin-center transition-transform duration-75 ease-out ${
+                          voiceState === 'recording' ? 'bg-accent' : 'bg-line-focus'
+                        } ${useFallbackAnim ? 'animate-voice-bar' : ''}`}
+                        style={{
+                          transform: useFallbackAnim ? undefined : `scaleY(${level.toFixed(3)})`,
+                          animationDelay: useFallbackAnim ? `${(i % 6) * 110}ms` : undefined,
+                        }}
                       />
-                    ))}
-                  </div>
-                )}
-
-                {/* Timer */}
-                <p className="font-heading text-[28px] font-bold tabular-nums text-foreground mt-4 leading-none">
-                  {formattedTimer}
-                  <span className="text-[14px] font-medium text-foreground-muted ml-1.5">
-                    / {formattedMax}
-                  </span>
-                </p>
-
-                <p className="text-[14px] text-foreground-muted mt-2">
-                  {voiceState === 'recording'
-                    ? 'Recording… speak naturally, then tap Stop to transcribe.'
-                    : voiceState === 'paused'
-                    ? 'Recording paused — resume or tap Stop to transcribe.'
-                    : voiceState === 'transcribing'
-                    ? 'Transcribing your voice note…'
-                    : 'Tap to start recording your work note'}
-                </p>
-
-                {/* Progress Bar */}
-                {isActiveRecording && (
-                  <div className="w-full max-w-sm h-1.5 bg-surface-elevated rounded-full overflow-hidden mt-5">
-                    <div
-                      className="h-full bg-primary transition-[width] duration-1000 ease-linear"
-                      style={{ width: `${recordingProgressPct}%` }}
-                    />
-                  </div>
-                )}
-
-                {/* Quiet helper & optional auto-compile toggle */}
-                <div className="w-full mt-6 pt-4 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px] text-foreground-muted">
-                  <span>Your recording is transcribed into editable text below.</span>
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={autoCompileVoice}
-                      onChange={(e) => onAutoCompileVoiceChange(e.target.checked)}
-                      disabled={isProcessing || isActiveRecording}
-                      className="w-4 h-4 rounded accent-primary cursor-pointer"
-                    />
-                    <span>Auto-compile after recording</span>
-                  </label>
+                    );
+                  })}
                 </div>
-              </>
-            )}
-          </div>
+              </div>
 
-          {/* Editable Transcription Box (shown once audio is transcribed or draft exists) */}
-          {value && (
-            <div className="rounded-xl bg-surface border border-border focus-within:border-border-focus transition-colors shadow-sm overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-surface-subtle">
-                <label
-                  htmlFor="voice-transcript-editor"
-                  className="text-[13px] font-medium text-foreground"
-                >
-                  Captured transcript (editable)
+              {/* Progress track */}
+              <div className="w-full h-1 bg-surface-2 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-[width] duration-1000 ease-linear"
+                  style={{ width: `${recordingProgressPct}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 text-[12.5px] text-ink-muted pt-0.5">
+                <span>Transcript appears below for quick edits.</span>
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none text-ink shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={autoCompileVoice}
+                    onChange={(e) => onAutoCompileVoiceChange(e.target.checked)}
+                    disabled={isProcessing || isActiveRecording}
+                    className="w-3.5 h-3.5 rounded accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span>Auto-compile</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={onClear}
-                  disabled={isProcessing}
-                  className="inline-flex items-center gap-1 text-[13px] text-foreground-muted hover:text-destructive transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Clear</span>
-                </button>
               </div>
-              <textarea
-                id="voice-transcript-editor"
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                onKeyDown={handleKeyDown}
-                rows={5}
-                className="w-full bg-transparent px-4 py-3.5 text-[15px] leading-relaxed text-foreground resize-y outline-none"
-              />
-              <div className="flex items-center justify-between px-4 py-2 border-t border-border text-[13px] text-foreground-muted">
-                <span>
-                  {saveStatus === 'saved'
-                    ? 'Draft saved locally'
-                    : saveStatus === 'saving'
-                    ? 'Saving draft…'
-                    : 'Local draft'}
-                </span>
-                <span className="tabular-nums">
-                  {wordCount} {wordCount === 1 ? 'word' : 'words'}
-                </span>
-              </div>
-            </div>
+            </>
           )}
         </div>
       )}
 
-      {/* Write Text Panel */}
-      {mode === 'write' && (
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-write"
-          className="space-y-4"
-        >
-          <div className="rounded-xl bg-surface border border-border focus-within:border-border-focus transition-colors shadow-sm overflow-hidden">
-            <label htmlFor="capture-write-editor" className="sr-only">
-              Write your daily work notes
-            </label>
-            <textarea
-              id="capture-write-editor"
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Write freely about what you worked on, finished, or ran into today…&#10;&#10;For example: Finalised client onboarding deck, cleared 4 vendor invoices, resolved a delivery bottleneck, and waiting on regional approval before tomorrow's review."
-              rows={8}
-              className="w-full bg-transparent px-4 sm:px-5 py-4 text-[16px] sm:text-[15px] leading-relaxed text-foreground placeholder:text-foreground-muted/65 resize-y outline-none min-h-[210px]"
-            />
+      {/* Open Editable Transcript / Note Textarea */}
+      <div
+        role={mode === 'write' ? 'tabpanel' : undefined}
+        aria-labelledby={mode === 'write' ? 'tab-write' : undefined}
+        className="rounded-[10px] bg-surface border border-line focus-within:border-accent transition-colors overflow-hidden"
+      >
+        <label htmlFor="capture-note-editor" className="sr-only">
+          {mode === 'voice' ? 'Captured transcript' : 'Work notes'}
+        </label>
+        <textarea
+          id="capture-note-editor"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={
+            mode === 'voice'
+              ? 'Your transcribed voice note will appear here — edit freely or type directly…'
+              : 'Write freely about what you worked on, finished, or ran into today…\n\nExample: Finalized client onboarding deck, resolved API timeout issue, waiting on review before tomorrow’s standup.'
+          }
+          rows={mode === 'voice' ? 7 : 10}
+          className="w-full bg-transparent px-4 py-3.5 text-[14.5px] leading-relaxed text-ink placeholder:text-ink-muted/70 resize-y outline-none min-h-[180px]"
+        />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-border bg-surface-subtle text-[13px] text-foreground-muted">
-              <div className="flex items-center gap-3">
-                {saveStatus === 'saved' && value.trim() && (
-                  <span className="inline-flex items-center gap-1.5 text-success font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Draft saved locally</span>
-                  </span>
-                )}
-                {saveStatus === 'saving' && value.trim() && (
-                  <span className="inline-flex items-center gap-1.5 text-warning font-medium">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    <span>Saving…</span>
-                  </span>
-                )}
-                <span className="tabular-nums">
-                  {wordCount} {wordCount === 1 ? 'word' : 'words'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {value.trim() && (
-                  <button
-                    type="button"
-                    onClick={onClear}
-                    disabled={isProcessing}
-                    className="inline-flex items-center gap-1 hover:text-destructive transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Clear</span>
-                  </button>
-                )}
-                <span className="hidden sm:inline text-foreground-muted/75">Ctrl+Enter</span>
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-line-subtle bg-sidebar/50 text-[12px] text-ink-muted">
+          <div className="flex items-center gap-3">
+            {saveStatus === 'saved' && value.trim() && (
+              <span className="inline-flex items-center gap-1.5 text-accent font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Saved locally</span>
+              </span>
+            )}
+            {saveStatus === 'saving' && value.trim() && (
+              <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>Saving…</span>
+              </span>
+            )}
+            <span className="sekh-tabular">
+              {wordCount} {wordCount === 1 ? 'word' : 'words'}
+            </span>
           </div>
 
-          {/* Optional Profession-Neutral Starters when empty */}
-          {!value.trim() && (
-            <div className="space-y-2">
-              <p className="text-[13px] font-medium text-foreground-muted">
-                Quick examples to start with
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {QUICK_STARTERS.map((starter) => (
-                  <button
-                    key={starter}
-                    type="button"
-                    onClick={() => appendStarter(starter)}
-                    className="text-[13px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-border text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-left"
-                  >
-                    + {starter}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="flex items-center gap-3">
+            {(value.trim() || elapsedSeconds > 0 || voiceError) && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetVoice();
+                  onClear();
+                }}
+                disabled={isProcessing}
+                className="inline-flex items-center gap-1 hover:text-danger transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Clear</span>
+              </button>
+            )}
+            <span className="hidden sm:inline sekh-tabular">⌘/Ctrl+Enter</span>
+          </div>
         </div>
-      )}
+      </div>
 
-      {/* Error Banner with Retry */}
+      {/* Error Banner with 429 Sign-in CTA */}
       {(error || voiceError) && (
         <div
           role="alert"
-          className="flex items-start justify-between gap-3 px-4 py-3 rounded-lg bg-destructive-muted border border-destructive/25 text-[13px] text-destructive"
+          className="flex items-start justify-between gap-3 px-4 py-3 rounded-[8px] bg-danger-bg border border-danger/25 text-[13px] text-danger"
         >
           <div className="flex items-start gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -492,70 +367,67 @@ export function BraindumpEditor({
         </div>
       )}
 
-      {/* Output Preset + Independent Save / Compile Actions */}
-      <div className="rounded-xl bg-surface border border-border p-4 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <span className="text-[13px] font-medium text-foreground-muted">
-            Standup output style
-          </span>
-          <div
-            role="radiogroup"
-            aria-label="Standup output style"
-            className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-border"
-          >
-            {FORMAT_PRESETS.map((preset) => {
-              const active = format === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => onFormatChange(preset.id)}
-                  disabled={isProcessing}
-                  className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-surface text-primary font-semibold shadow-sm'
-                      : 'text-foreground-muted hover:text-foreground'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
+      {/* Output Style Segmented Control */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+        <span className="text-[12.5px] font-medium text-ink-secondary">Output style</span>
+        <div
+          role="radiogroup"
+          aria-label="Standup output style"
+          className="grid grid-cols-3 p-0.5 rounded-[8px] bg-surface-2 border border-line"
+        >
+          {FORMAT_PRESETS.map((preset) => {
+            const active = format === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => onFormatChange(preset.id)}
+                disabled={isProcessing}
+                className={`px-2.5 py-1.5 rounded-[6px] text-[12px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-surface text-ink font-semibold shadow-sm'
+                    : 'text-ink-muted hover:text-ink font-medium'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
+      </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onSaveRaw}
-            disabled={isProcessing || !value.trim()}
-            className="sm:flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-foreground text-[14px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <BookmarkCheck className="w-4 h-4 text-primary" aria-hidden="true" />
-            <span>Save note to Journal</span>
-          </button>
+      {/* 50/50 Bottom Actions */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+        <button
+          type="button"
+          onClick={onSaveRaw}
+          disabled={isProcessing || !value.trim()}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[8px] border border-line bg-surface hover:bg-surface-2 text-ink text-[13.5px] font-semibold transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <BookmarkCheck className="w-4 h-4 text-accent" aria-hidden="true" />
+          <span>Save note to Journal</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => onProcess()}
-            disabled={isProcessing || !value.trim()}
-            className="sm:flex-[1.3] min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[14px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                <span>Compiling standup…</span>
-              </>
-            ) : (
-              <>
-                <span>Compile standup</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onProcess()}
+          disabled={isProcessing || !value.trim()}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[13.5px] font-semibold transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {isProcessing ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Compiling standup…</span>
+            </>
+          ) : (
+            <>
+              <span>Compile standup</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </>
+          )}
+        </button>
       </div>
     </div>
   );

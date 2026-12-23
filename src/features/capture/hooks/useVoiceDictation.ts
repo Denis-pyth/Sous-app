@@ -2,6 +2,11 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 export const MAX_VOICE_SECONDS = 120;
+export const WAVEFORM_BAR_COUNT = 12;
+
+const RESTING_LEVELS = [0.16, 0.24, 0.34, 0.22, 0.42, 0.28, 0.44, 0.26, 0.36, 0.22, 0.28, 0.16];
+const SILENT_LEVELS = new Array<number>(WAVEFORM_BAR_COUNT).fill(0.08);
+const BAR_WEIGHTS = [0.72, 0.82, 0.9, 0.96, 1, 1, 1, 1, 0.96, 0.9, 0.82, 0.72];
 
 export type VoiceState = 'idle' | 'recording' | 'paused' | 'transcribing';
 
@@ -38,6 +43,8 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceRequiresAuth, setVoiceRequiresAuth] = useState(false);
   const [canPause, setCanPause] = useState(false);
+  const [audioLevels, setAudioLevels] = useState<number[]>(RESTING_LEVELS);
+  const [hasLiveAudioMeter, setHasLiveAudioMeter] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -45,6 +52,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const timerRef = useRef<number | null>(null);
   const speechRecRef = useRef<any>(null);
   const stopRef = useRef<() => void>(() => {});
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastFrameMsRef = useRef(0);
+  const levelsRef = useRef<number[]>(SILENT_LEVELS.slice());
+  const discardNextStopRef = useRef(false);
 
   const hasMediaRecorder =
     typeof window !== 'undefined' &&
@@ -78,8 +92,126 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     }, 1000);
   }, [stopTimer]);
 
+  const stopAudioMeter = useCallback((resetToResting: boolean) => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const next = resetToResting ? RESTING_LEVELS : SILENT_LEVELS;
+    levelsRef.current = next.slice();
+    setAudioLevels(next);
+  }, []);
+
+  const teardownAudioContext = useCallback(() => {
+    stopAudioMeter(true);
+    try {
+      sourceRef.current?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      analyserRef.current?.disconnect();
+    } catch {
+      // ignore
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    sourceRef.current = null;
+    analyserRef.current = null;
+    setHasLiveAudioMeter(false);
+  }, [stopAudioMeter]);
+
+  const startAudioLoop = useCallback(() => {
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    const timeData = new Uint8Array(analyser.fftSize);
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    lastFrameMsRef.current = 0;
+
+    const tick = (now: number) => {
+      const currentAnalyser = analyserRef.current;
+      if (!currentAnalyser) return;
+
+      if (now - lastFrameMsRef.current >= 35) {
+        lastFrameMsRef.current = now;
+        currentAnalyser.getByteTimeDomainData(timeData);
+        currentAnalyser.getByteFrequencyData(freqData);
+
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const normalized = (timeData[i] - 128) / 128;
+          sumSq += normalized * normalized;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        const isSilent = rms < 0.012;
+        const rmsBoost = Math.min(1, rms * 5.2);
+
+        const prev = levelsRef.current;
+        const next: number[] = new Array(WAVEFORM_BAR_COUNT);
+
+        for (let bar = 0; bar < WAVEFORM_BAR_COUNT; bar++) {
+          let target = 0.08;
+          if (!isSilent) {
+            const binStart = 1 + bar * 2;
+            const binAvg =
+              ((freqData[binStart] || 0) + (freqData[binStart + 1] || 0)) / (2 * 255);
+            const raw = (binAvg * 0.65 + rmsBoost * 0.55) * BAR_WEIGHTS[bar];
+            target = Math.max(0.1, Math.min(1, raw * 1.15));
+          }
+          next[bar] = prev[bar] * 0.42 + target * 0.58;
+        }
+
+        levelsRef.current = next;
+        setAudioLevels(next);
+      }
+
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
+  const initAudioMeter = useCallback(
+    (stream: MediaStream) => {
+      teardownAudioContext();
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      try {
+        const ctx = new AudioCtx();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.72;
+        const source = ctx.createMediaStreamSource(stream);
+        // Never connect to ctx.destination so the user never hears mic feedback
+        source.connect(analyser);
+        ctx.resume().catch(() => {});
+
+        audioCtxRef.current = ctx;
+        analyserRef.current = analyser;
+        sourceRef.current = source;
+        levelsRef.current = SILENT_LEVELS.slice();
+        setAudioLevels(SILENT_LEVELS);
+        setHasLiveAudioMeter(true);
+        startAudioLoop();
+      } catch {
+        setHasLiveAudioMeter(false);
+      }
+    },
+    [startAudioLoop, teardownAudioContext]
+  );
+
   const cleanupMedia = useCallback(() => {
     stopTimer();
+    teardownAudioContext();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -87,7 +219,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     mediaRecorderRef.current = null;
     chunksRef.current = [];
     setCanPause(false);
-  }, [stopTimer]);
+  }, [stopTimer, teardownAudioContext]);
 
   useEffect(() => {
     return () => {
@@ -131,13 +263,16 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       cleanupMedia();
     };
     recognition.onend = () => {
-      if (collected.trim()) {
+      const shouldDiscard = discardNextStopRef.current;
+      discardNextStopRef.current = false;
+      if (!shouldDiscard && collected.trim()) {
         onTranscript(collected.trim());
       }
       setVoiceState('idle');
       cleanupMedia();
     };
 
+    discardNextStopRef.current = false;
     setElapsedSeconds(0);
     setCanPause(false);
     setVoiceState('recording');
@@ -157,11 +292,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
+      initAudioMeter(stream);
 
       const mimeType = pickSupportedMimeType();
       const recorder = new MediaRecorder(stream, { mimeType });
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
+      discardNextStopRef.current = false;
 
       setCanPause(
         typeof recorder.pause === 'function' && typeof recorder.resume === 'function'
@@ -174,6 +311,13 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       };
 
       recorder.onstop = async () => {
+        if (discardNextStopRef.current) {
+          discardNextStopRef.current = false;
+          cleanupMedia();
+          setVoiceState('idle');
+          return;
+        }
+
         const audioBlob = new Blob(chunksRef.current, { type: mimeType.split(';')[0] });
         cleanupMedia();
 
@@ -227,25 +371,28 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
       setVoiceError(msg);
       setVoiceState('idle');
     }
-  }, [cleanupMedia, hasMediaRecorder, onTranscript, startBrowserSpeechFallback, startTimer]);
+  }, [cleanupMedia, hasMediaRecorder, initAudioMeter, onTranscript, startBrowserSpeechFallback, startTimer]);
 
   const pauseRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state === 'recording' && typeof recorder.pause === 'function') {
       recorder.pause();
       stopTimer();
+      stopAudioMeter(false);
       setVoiceState('paused');
     }
-  }, [stopTimer]);
+  }, [stopAudioMeter, stopTimer]);
 
   const resumeRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state === 'paused' && typeof recorder.resume === 'function') {
       recorder.resume();
       startTimer();
+      audioCtxRef.current?.resume().catch(() => {});
+      startAudioLoop();
       setVoiceState('recording');
     }
-  }, [startTimer]);
+  }, [startAudioLoop, startTimer]);
 
   const stopRecording = useCallback(() => {
     if (speechRecRef.current) {
@@ -286,6 +433,30 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     }
   }, [voiceState, pauseRecording, resumeRecording]);
 
+  const resetVoice = useCallback(() => {
+    discardNextStopRef.current = true;
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    cleanupMedia();
+    setElapsedSeconds(0);
+    setVoiceState('idle');
+    setVoiceError(null);
+    setVoiceRequiresAuth(false);
+  }, [cleanupMedia]);
+
   return {
     isSupported,
     voiceState,
@@ -294,12 +465,15 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     voiceError,
     voiceRequiresAuth,
     canPause,
+    audioLevels,
+    hasLiveAudioMeter,
     startRecording,
     stopRecording,
     pauseRecording,
     resumeRecording,
     toggleRecording,
     togglePause,
+    resetVoice,
     clearVoiceError: () => {
       setVoiceError(null);
       setVoiceRequiresAuth(false);

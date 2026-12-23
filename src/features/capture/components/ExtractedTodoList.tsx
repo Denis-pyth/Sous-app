@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ListTodo, Plus, Calendar } from 'lucide-react';
+import { Plus, Calendar } from 'lucide-react';
 import type { TodoItem } from '../types';
 
 interface ExtractedTodoListProps {
@@ -60,25 +60,23 @@ export function ExtractedTodoList({
   if (todos.length === 0) return null;
 
   return (
-    <div className="rounded-xl bg-surface border border-border overflow-hidden shadow-sm">
-      <div className="flex items-center justify-between px-5 py-3.5 bg-surface-subtle border-b border-border">
-        <div className="flex items-center gap-2">
-          <ListTodo className="w-4 h-4 text-primary" aria-hidden="true" />
-          <h2 className="font-heading text-[15px] font-semibold text-foreground tabular-nums">
-            Extracted next steps ({todos.length})
-          </h2>
-        </div>
+    <div className="space-y-2.5 pt-2 border-t border-line">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-ink">
+          Extracted next steps{' '}
+          <span className="sekh-tabular font-normal text-ink-muted ml-1">{todos.length}</span>
+        </h2>
 
         <button
           type="button"
           onClick={toggleAll}
-          className="text-[13px] text-foreground-muted hover:text-foreground font-medium cursor-pointer"
+          className="text-[12px] text-ink-muted hover:text-ink font-medium cursor-pointer"
         >
-          {allSelected ? 'Deselect all' : 'Select all'}
+          {allSelected ? 'Clear all' : 'Select all'}
         </button>
       </div>
 
-      <div className="divide-y divide-border px-5">
+      <div className="divide-y divide-line-subtle">
         {todos.map((todo, idx) => {
           const isSelected = selectedIndices.has(idx);
           const checkboxId = `extracted-todo-${idx}`;
@@ -86,26 +84,25 @@ export function ExtractedTodoList({
             <label
               key={idx}
               htmlFor={checkboxId}
-              className="flex items-start gap-3 py-3.5 cursor-pointer"
+              className="flex items-start gap-2.5 py-2.5 cursor-pointer"
             >
               <input
                 id={checkboxId}
                 type="checkbox"
                 checked={isSelected}
                 onChange={() => toggleIndex(idx)}
-                className="mt-1 w-4 h-4 rounded accent-primary cursor-pointer shrink-0"
+                className="mt-0.5 w-4 h-4 rounded accent-[var(--accent)] cursor-pointer shrink-0"
               />
               <div className="flex-1 min-w-0">
                 <span
-                  className={`block text-[14px] leading-snug ${
-                    isSelected ? 'text-foreground font-medium' : 'text-foreground-muted'
+                  className={`block text-[13.5px] leading-snug ${
+                    isSelected ? 'text-ink font-medium' : 'text-ink-muted'
                   }`}
                 >
                   {todo.title}
                 </span>
                 {todo.due_date && (
-                  <span className="inline-flex items-center gap-1 mt-1 text-[13px] text-foreground-muted tabular-nums">
-                    <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="sekh-tabular inline-block mt-0.5 text-[11.5px] text-ink-muted">
                     Due {todo.due_date}
                   </span>
                 )}
@@ -115,55 +112,49 @@ export function ExtractedTodoList({
         })}
       </div>
 
-      <div className="px-5 py-3.5 bg-surface-subtle border-t border-border flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[13px] text-foreground-muted tabular-nums">
-          {selectedIndices.size} of {todos.length} selected
-        </span>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => onAddSelectedToReminders(selectedTodos)}
+          disabled={selectedIndices.size === 0 || isAdding || isDone}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-surface border border-line hover:border-line-focus text-ink text-[12.5px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+          <span>
+            {isDone ? 'Saved to Reminders' : isAdding ? 'Saving…' : 'Save to Reminders'}
+          </span>
+        </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {onPushSelectedToCalendar && (
-            <button
-              type="button"
-              onClick={() => onPushSelectedToCalendar(selectedTodos)}
-              disabled={selectedIndices.size === 0 || isPushingCalendar || isCalendarDone}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface border border-border hover:bg-surface-elevated text-foreground text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Calendar className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-              <span>
-                {isCalendarDone
-                  ? 'Added to Calendar'
-                  : isPushingCalendar
-                  ? 'Syncing…'
-                  : 'Google Calendar'}
-              </span>
-            </button>
-          )}
-
+        {onPushSelectedToCalendar && (
           <button
             type="button"
-            onClick={() => onAddSelectedToReminders(selectedTodos)}
-            disabled={selectedIndices.size === 0 || isAdding || isDone}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            onClick={() => onPushSelectedToCalendar(selectedTodos)}
+            disabled={selectedIndices.size === 0 || isPushingCalendar || isCalendarDone}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-surface border border-line hover:border-line-focus text-ink-secondary hover:text-ink text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
-              {isDone ? 'Added to Reminders' : isAdding ? 'Adding…' : 'Add to Reminders'}
+              {isCalendarDone
+                ? 'Added'
+                : isPushingCalendar
+                ? 'Syncing…'
+                : 'Calendar'}
             </span>
           </button>
-        </div>
+        )}
       </div>
 
       {(error || calendarError) && (
         <div
           role="alert"
-          className="px-5 py-3 bg-destructive-muted text-destructive text-[13px] border-t border-destructive/20 space-y-1"
+          className="px-3.5 py-2.5 rounded-[8px] bg-danger-bg text-danger text-[12.5px] border border-danger/20 space-y-1"
         >
           {error && <p>{error}</p>}
           {calendarError && (
             <p>
               <strong>Google Calendar:</strong> {calendarError}{' '}
               <Link to="/settings" className="underline font-semibold ml-1">
-                Connect in Settings →
+                Settings →
               </Link>
             </p>
           )}

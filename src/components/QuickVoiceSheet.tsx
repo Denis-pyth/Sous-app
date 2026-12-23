@@ -1,9 +1,20 @@
 import { useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mic, Square, Loader2, CheckCircle2, AlertCircle, ArrowRight, RotateCcw } from 'lucide-react';
+import {
+  Mic,
+  Square,
+  Pause,
+  Play,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  RotateCcw,
+} from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useVoiceDictation } from '../features/capture/hooks/useVoiceDictation';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
+import { DATA_SYNCED_EVENT } from '../lib/guestSync';
 
 interface QuickVoiceSheetProps {
   isOpen: boolean;
@@ -30,9 +41,24 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
     maxSeconds,
     voiceError,
     voiceRequiresAuth,
+    canPause,
+    audioLevels,
+    hasLiveAudioMeter,
     toggleRecording,
+    togglePause,
+    resetVoice,
     clearVoiceError,
   } = useVoiceDictation(handleTranscript);
+
+  const handleReset = () => {
+    resetVoice();
+    setTranscript('');
+    setSavedSuccess(false);
+  };
+
+  const canReset =
+    Boolean(transcript.trim() || savedSuccess || voiceError || elapsedSeconds > 0) &&
+    voiceState !== 'transcribing';
 
   const formattedTimer = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
     elapsedSeconds % 60
@@ -40,7 +66,7 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
   const formattedMax = `${String(Math.floor(maxSeconds / 60)).padStart(2, '0')}:${String(
     maxSeconds % 60
   ).padStart(2, '0')}`;
-  const progressPct = Math.min(100, Math.round((elapsedSeconds / maxSeconds) * 100));
+  const isActive = voiceState === 'recording' || voiceState === 'paused';
 
   const handleSaveRawNote = () => {
     const cleaned = transcript.trim();
@@ -60,29 +86,28 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
       isCompiled: false,
     });
 
+    window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
     setSavedSuccess(true);
     setTranscript('');
   };
 
-  const handleOpenInCapture = () => {
+  const handleTranscribeAndCompile = () => {
     const cleaned = transcript.trim();
-    if (cleaned) {
-      try {
-        const existing = localStorage.getItem(DRAFT_STORAGE_KEY) || '';
-        const merged = existing.trim() ? `${existing.trimEnd()}\n${cleaned}` : cleaned;
-        localStorage.setItem(DRAFT_STORAGE_KEY, merged);
-      } catch {
-        // ignore storage errors
-      }
+    if (!cleaned) return;
+
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, cleaned);
+    } catch {
+      // ignore storage errors
     }
     setTranscript('');
     setSavedSuccess(false);
     onClose();
-    navigate('/capture?mode=write');
+    navigate('/capture?mode=voice&autocompile=1');
   };
 
   const handleClose = () => {
-    if (voiceState === 'recording') {
+    if (isActive) {
       toggleRecording();
     }
     setSavedSuccess(false);
@@ -94,89 +119,117 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
     <ModalDialog
       isOpen={isOpen}
       onClose={handleClose}
-      title="Quick voice note"
-      description="Record up to 2 minutes from anywhere. Save directly to your Journal or open in Capture."
-      maxWidthClass="w-full max-w-lg"
+      title="Quick Voice"
+      description={`${Math.round(maxSeconds / 60)}m cap`}
+      maxWidthClass="max-w-sm"
     >
-      <div className="space-y-5">
-        {/* Recorder Stage */}
-        <div className="rounded-xl border border-border bg-surface-subtle p-6 flex flex-col items-center text-center">
-          {!isSupported ? (
-            <p className="text-[14px] text-foreground-muted">
-              Voice recording is not supported in this browser. Switch to text capture instead.
-            </p>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={toggleRecording}
-                disabled={voiceState === 'transcribing'}
-                aria-label={
-                  voiceState === 'recording' ? 'Stop recording' : 'Start voice recording'
-                }
-                className={`w-16 h-16 rounded-full flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 disabled:opacity-50 ${
-                  voiceState === 'recording'
-                    ? 'bg-destructive text-white shadow-md'
-                    : 'bg-primary hover:bg-primary-hover text-primary-foreground shadow-sm'
-                }`}
-              >
-                {voiceState === 'transcribing' ? (
-                  <Loader2 className="w-6 h-6 animate-spin" />
-                ) : voiceState === 'recording' ? (
-                  <Square className="w-5 h-5 fill-current" />
-                ) : (
-                  <Mic className="w-6 h-6" />
-                )}
-              </button>
-
-              {/* Live Waveform Indicator */}
-              {voiceState === 'recording' && (
-                <div
-                  className="flex items-center justify-center gap-1 h-7 mt-4"
-                  aria-hidden="true"
-                >
-                  {[0, 120, 240, 80, 300, 160, 40].map((delay, i) => (
-                    <span
-                      key={i}
-                      className="w-1 h-6 rounded-full bg-primary animate-voice-bar"
-                      style={{ animationDelay: `${delay}ms` }}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <p className="font-heading text-[22px] font-semibold tabular-nums text-foreground mt-3">
+      <div className="flex flex-col items-center text-center space-y-6 py-2">
+        {!isSupported ? (
+          <p className="text-[14px] text-ink-secondary py-4">
+            Voice recording is not supported in this browser. Use Write mode in Capture instead.
+          </p>
+        ) : (
+          <>
+            {/* Large Tabular Timer */}
+            <div className="space-y-1">
+              <p className="sekh-tabular text-[40px] font-medium tracking-[-0.02em] text-ink leading-none">
                 {formattedTimer}
-                <span className="text-[13px] font-medium text-foreground-muted ml-1.5">
-                  / {formattedMax}
-                </span>
               </p>
+              <p className="sekh-tabular text-[12px] text-ink-muted">
+                / {formattedMax} max recording
+              </p>
+            </div>
 
-              <p className="text-[13px] text-foreground-muted mt-1">
+            {/* Live Mic-Reactive Waveform */}
+            <div
+              className="flex items-center justify-center gap-1 h-10"
+              aria-hidden="true"
+            >
+              {audioLevels.map((level, i) => {
+                const useFallbackAnim = voiceState === 'recording' && !hasLiveAudioMeter;
+                return (
+                  <span
+                    key={i}
+                    className={`w-[3px] h-10 rounded-full origin-center transition-transform duration-75 ease-out ${
+                      voiceState === 'recording' ? 'bg-accent' : 'bg-line-focus'
+                    } ${useFallbackAnim ? 'animate-voice-bar' : ''}`}
+                    style={{
+                      transform: useFallbackAnim ? undefined : `scaleY(${level.toFixed(3)})`,
+                      animationDelay: useFallbackAnim ? `${(i % 6) * 100}ms` : undefined,
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Centered Mic Control (+ Pause when active) */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex items-center gap-3">
+                {isActive && canPause && (
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    aria-label={voiceState === 'paused' ? 'Resume recording' : 'Pause recording'}
+                    className="w-11 h-11 rounded-full border border-line bg-surface-2 text-ink flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    {voiceState === 'paused' ? (
+                      <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                    ) : (
+                      <Pause className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleRecording}
+                  disabled={voiceState === 'transcribing'}
+                  aria-label={isActive ? 'Stop recording' : 'Start voice recording'}
+                  className={`w-16 h-16 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
+                    isActive
+                      ? 'bg-danger text-white'
+                      : 'bg-accent-bg border border-accent-border text-accent hover:bg-cta-bg hover:text-cta-fg'
+                  }`}
+                >
+                  {voiceState === 'transcribing' ? (
+                    <Loader2 className="w-6 h-6 animate-spin" aria-hidden="true" />
+                  ) : isActive ? (
+                    <Square className="w-5 h-5 fill-current" aria-hidden="true" />
+                  ) : (
+                    <Mic className="w-6 h-6" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <p className="text-[12.5px] text-ink-muted">
                 {voiceState === 'recording'
-                  ? 'Listening — tap the button to stop and transcribe'
+                  ? 'Tap square to stop and transcribe'
+                  : voiceState === 'paused'
+                  ? 'Paused — tap play to resume'
                   : voiceState === 'transcribing'
                   ? 'Transcribing your voice note…'
                   : 'Tap to start recording'}
               </p>
 
-              {voiceState === 'recording' && (
-                <div className="w-full max-w-xs h-1 bg-border rounded-full overflow-hidden mt-4">
-                  <div
-                    className="h-full bg-primary transition-[width] duration-1000 ease-linear"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
+              {canReset && !transcript && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
               )}
-            </>
-          )}
-        </div>
+            </div>
+          </>
+        )}
 
-        {/* Error notice with retry */}
+        {/* Error notice with 429 Sign-in CTA */}
         {voiceError && (
-          <div className="flex items-start justify-between gap-3 p-3.5 rounded-lg bg-destructive-muted border border-destructive/25 text-[13px] text-destructive">
+          <div className="w-full flex items-start justify-between gap-3 p-3 rounded-[8px] bg-danger-bg border border-danger/25 text-[12.5px] text-danger text-left">
             <div className="flex items-start gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span className="break-words">{voiceError}</span>
             </div>
             {voiceRequiresAuth ? (
@@ -196,20 +249,20 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
                 }}
                 className="inline-flex items-center gap-1 font-medium underline shrink-0 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 Retry
               </button>
             )}
           </div>
         )}
 
-        {/* Saved notice */}
+        {/* Saved Notice */}
         {savedSuccess && (
-          <div className="flex items-center justify-between gap-3 p-3.5 rounded-lg bg-success-subtle border border-primary-border text-[13px] text-success">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="font-medium">Saved to your Work Journal.</span>
-            </div>
+          <div className="w-full flex items-center justify-between gap-3 p-3 rounded-[8px] bg-accent-bg border border-accent-border text-[12.5px] text-accent">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Saved to Journal
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -218,45 +271,55 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
               }}
               className="font-semibold underline cursor-pointer shrink-0"
             >
-              View Journal
+              Open →
             </button>
           </div>
         )}
 
-        {/* Editable transcript area */}
+        {/* Preview Snippet + Dual Actions */}
         {transcript && (
-          <div className="space-y-3">
-            <div>
+          <div className="w-full space-y-3 text-left">
+            <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="quick-voice-transcript"
-                className="block text-[13px] font-medium text-foreground mb-1.5"
+                className="text-[12px] font-medium text-ink-secondary"
               >
-                Transcript (editable)
+                Transcript preview
               </label>
-              <textarea
-                id="quick-voice-transcript"
-                value={transcript}
-                onChange={(e) => setTranscript(e.target.value)}
-                rows={4}
-                className="w-full rounded-lg bg-background border border-border px-3.5 py-2.5 text-[14px] leading-relaxed text-foreground focus:border-border-focus resize-y"
-              />
+              <button
+                type="button"
+                onClick={handleReset}
+                disabled={voiceState === 'transcribing'}
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-muted hover:text-danger transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
             </div>
+            <textarea
+              id="quick-voice-transcript"
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+              rows={3}
+              className="w-full rounded-[8px] bg-canvas border border-line px-3 py-2.5 text-[13.5px] leading-relaxed text-ink focus:border-accent resize-y"
+            />
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleTranscribeAndCompile}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[13.5px] font-semibold transition-colors cursor-pointer"
+              >
+                <span>Transcribe &amp; Compile</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+
               <button
                 type="button"
                 onClick={handleSaveRawNote}
-                className="px-4 py-2.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors cursor-pointer"
+                className="w-full min-h-[40px] px-4 py-2 rounded-[8px] border border-line bg-surface hover:bg-surface-2 text-[13px] font-medium text-ink transition-colors cursor-pointer"
               >
-                Save to Journal
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenInCapture}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[13px] font-semibold transition-colors cursor-pointer"
-              >
-                <span>Open in Capture</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                Save raw note to Journal
               </button>
             </div>
           </div>

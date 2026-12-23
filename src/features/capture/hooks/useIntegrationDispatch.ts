@@ -270,6 +270,14 @@ export function useIntegrationDispatch() {
     }
   };
 
+  const resetDispatchStatuses = () => {
+    setNotionStatus({ loading: false, done: false, error: null, url: null });
+    setJiraStatus({ loading: false, done: false, error: null, url: null, issueKey: null });
+    setSlackStatus({ loading: false, done: false, error: null });
+    setRemindersStatus({ loading: false, done: false, error: null });
+    setCalendarStatus({ loading: false, done: false, error: null, url: null });
+  };
+
   return {
     notionStatus,
     jiraStatus,
@@ -281,5 +289,6 @@ export function useIntegrationDispatch() {
     pushToSlack,
     addTodosToReminders,
     pushTodosToCalendar,
+    resetDispatchStatuses,
   };
 }
