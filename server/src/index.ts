@@ -187,13 +187,34 @@ app.post('/api/capture/transcribe', ...createAiRateLimit('transcribe'), async (r
   }
 });
 
-// 3-to-6 Month Performance Appraisal & Brag Sheet Generator
+// Flexible Reporting Window Appraisal & Brag Sheet Generator
 app.post('/api/work-logs/generate-review', ...createAiRateLimit('report'), async (req, res) => {
   try {
-    const { timeframe = '3_months', format = 'executive_appraisal', logs = [] } = req.body;
+    const {
+      timeframe = '1_week',
+      format = 'executive_appraisal',
+      logs = [],
+      startDate,
+      endDate,
+      rangeLabel,
+    } = req.body;
+
+    const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    const safeStart =
+      typeof startDate === 'string' && isoDateRegex.test(startDate) ? startDate : undefined;
+    const safeEnd =
+      typeof endDate === 'string' && isoDateRegex.test(endDate) ? endDate : undefined;
+    const safeLabel =
+      typeof rangeLabel === 'string' && rangeLabel.trim()
+        ? rangeLabel.trim().slice(0, 100)
+        : undefined;
 
     const provider = getAIProvider();
-    const review = await provider.generateReview(logs, timeframe, format);
+    const review = await provider.generateReview(logs, timeframe, format, {
+      startDate: safeStart,
+      endDate: safeEnd,
+      rangeLabel: safeLabel,
+    });
 
     res.json(review);
   } catch (err: unknown) {

@@ -16,6 +16,12 @@ export interface StandupResult {
   }[];
 }
 
+export interface ReviewDateRange {
+  startDate?: string;
+  endDate?: string;
+  rangeLabel?: string;
+}
+
 export interface AIProvider {
   name: string;
   processBraindump(rawText: string, format?: StandupFormat): Promise<StandupResult>;
@@ -23,7 +29,8 @@ export interface AIProvider {
   generateReview(
     logs: Partial<WorkLogDTO>[],
     timeframe: ReviewTimeframe,
-    format?: ReviewFormat
+    format?: ReviewFormat,
+    range?: ReviewDateRange
   ): Promise<GenerateReviewResponse>;
 }
 

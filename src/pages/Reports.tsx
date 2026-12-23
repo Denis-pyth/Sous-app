@@ -1,18 +1,34 @@
-import { useState } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   FileBarChart2,
-  CheckCircle2,
-  ArrowRight,
   Copy,
   Check,
   Download,
   Loader2,
   Pencil,
   AlertCircle,
-  ChevronDown,
+  ArrowRight,
+  RotateCcw,
 } from 'lucide-react';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
+import { MarkdownDocument } from '../components/MarkdownDocument';
+import {
+  DateRangePicker,
+  createPresetRange,
+  type DateRangeValue,
+} from '../components/DateRangePicker';
+import {
+  diffDaysInclusive,
+  formatCompactRange,
+  formatFullRangeLabel,
+  getLocalTodayIso,
+} from '../lib/calendarDate';
+import {
+  exportAsMarkdown,
+  exportAsPdf,
+  exportAsWordDoc,
+} from '../lib/exportDocument';
 import type {
   ReviewTimeframe,
   ReviewFormat,
@@ -22,11 +38,20 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
-const TIMEFRAME_OPTIONS: { value: ReviewTimeframe; label: string; short: string }[] = [
-  { value: '1_month', label: 'Last 1 month', short: '1 Month' },
-  { value: '3_months', label: 'Last 3 months', short: '3 Months' },
-  { value: '6_months', label: 'Last 6 months', short: '6 Months' },
-];
+function mapPresetToTimeframe(presetId: DateRangeValue['presetId']): ReviewTimeframe {
+  switch (presetId) {
+    case '7d':
+      return '1_week';
+    case '30d':
+      return '1_month';
+    case '90d':
+      return '3_months';
+    case '180d':
+      return '6_months';
+    default:
+      return 'custom';
+  }
+}
 
 const REPORT_FORMATS: {
   id: ReviewFormat;
@@ -38,7 +63,7 @@ const REPORT_FORMATS: {
     id: 'executive_appraisal',
     label: 'Performance review',
     description:
-      'A clear summary of your key contributions, challenges resolved, and documented impact for self-evaluations and manager reviews.',
+      'A clear summary of key contributions, challenges resolved, and documented impact for self-evaluations and manager reviews.',
     includes: [
       'Executive summary grounded in your entries',
       'Key achievements and contributions',
@@ -50,7 +75,7 @@ const REPORT_FORMATS: {
     id: 'promotion_packet',
     label: 'Promotion packet',
     description:
-      'An evidence-backed dossier demonstrating ownership, consistency, and measurable scope across the selected period.',
+      'An evidence-backed dossier demonstrating ownership, consistency, and scope across the selected period.',
     includes: [
       'High-level readiness summary',
       'Documented ownership and impact themes',
@@ -62,7 +87,7 @@ const REPORT_FORMATS: {
     id: 'resume_brag_sheet',
     label: 'Resume achievements',
     description:
-      'Action-oriented achievement bullets distilled strictly from your logged work — zero invented numbers or generic filler.',
+      'Action-oriented achievement bullets distilled strictly from your logged work — zero invented numbers or filler.',
     includes: [
       'Concise bullet points for resumes & LinkedIn',
       'Grouped by contribution area',
@@ -74,7 +99,7 @@ const REPORT_FORMATS: {
     id: 'standup_summary',
     label: 'Standup summary',
     description:
-      'A rolled-up status digest combining completed deliverables, active obstacles, and upcoming priorities for team or client updates.',
+      'A rolled-up status digest combining completed deliverables, active obstacles, and upcoming priorities.',
     includes: [
       'Completed work roll-up',
       'Active or resolved blockers',
@@ -100,22 +125,18 @@ const REPORT_FORMATS: {
 function buildGroundedLocalReport(
   logs: WorkLogDTO[],
   timeframe: ReviewTimeframe,
-  formatLabel: string
+  formatLabel: string,
+  rangeLabel: string,
+  startDate: string,
+  endDate: string
 ): GenerateReviewResponse {
   const wins = logs.flatMap((l) => l.accomplishments || []).filter(Boolean);
   const blockers = logs.flatMap((l) => l.blockers || []).filter(Boolean);
   const nextSteps = logs.flatMap((l) => (l.nextSteps || []).map((n) => n.title)).filter(Boolean);
 
-  const periodLabel =
-    timeframe === '1_month'
-      ? 'Past 1 month'
-      : timeframe === '3_months'
-      ? 'Past 3 months'
-      : 'Past 6 months';
-
   const executiveSummary = `Compiled directly from ${logs.length} documented journal ${
     logs.length === 1 ? 'entry' : 'entries'
-  } over the ${periodLabel.toLowerCase()}, containing ${wins.length} recorded ${
+  } covering ${rangeLabel}, containing ${wins.length} recorded ${
     wins.length === 1 ? 'accomplishment' : 'accomplishments'
   }${blockers.length > 0 ? ` and ${blockers.length} documented obstacles` : ''}.`;
 
@@ -130,7 +151,7 @@ function buildGroundedLocalReport(
   ];
 
   const markdownSections = [
-    `# ${formatLabel} (${periodLabel})`,
+    `# ${formatLabel} (${rangeLabel})`,
     '',
     '## Executive Summary',
     executiveSummary,
@@ -151,12 +172,15 @@ function buildGroundedLocalReport(
     impactBreakdown,
     skillsDemonstrated: [],
     fullMarkdown: markdownSections,
+    startDate,
+    endDate,
+    rangeLabel,
   };
 }
 
 export function Reports() {
   const { logs } = useWorkJournal();
-  const [timeframe, setTimeframe] = useState<ReviewTimeframe>('3_months');
+  const [range, setRange] = useState<DateRangeValue>(() => createPresetRange('7d'));
   const [format, setFormat] = useState<ReviewFormat>('executive_appraisal');
   const [isGenerating, setIsGenerating] = useState(false);
   const [report, setReport] = useState<GenerateReviewResponse | null>(null);
@@ -168,24 +192,87 @@ export function Reports() {
     requiresAuth: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const activeFormat = REPORT_FORMATS.find((f) => f.id === format) || REPORT_FORMATS[0];
-  const activeTimeframe =
-    TIMEFRAME_OPTIONS.find((t) => t.value === timeframe) || TIMEFRAME_OPTIONS[1];
+  const timeframe = mapPresetToTimeframe(range.presetId);
+  const spanDays = diffDaysInclusive(range.startDate, range.endDate);
+  const compactRange = formatCompactRange(range.startDate, range.endDate);
+  const rangeLabel = formatFullRangeLabel(range.startDate, range.endDate);
+  const windowTitlePrefix =
+    range.presetId === '90d'
+      ? '3-Month'
+      : range.presetId === '180d'
+      ? '6-Month'
+      : `${spanDays}-Day`;
 
-  const filteredLogs = logs.filter((log) => {
-    const logTime = new Date(`${log.logDate}T00:00:00`).getTime();
-    const daysDiff = (Date.now() - logTime) / (1000 * 3600 * 24);
-    if (timeframe === '1_month') return daysDiff <= 31;
-    if (timeframe === '3_months') return daysDiff <= 92;
-    if (timeframe === '6_months') return daysDiff <= 184;
-    return true;
-  });
+  const activeDates = useMemo(
+    () => new Set(logs.map((l) => l.logDate).filter(Boolean)),
+    [logs]
+  );
+
+  const filteredLogs = useMemo(
+    () =>
+      logs.filter(
+        (log) =>
+          Boolean(log.logDate) &&
+          log.logDate >= range.startDate &&
+          log.logDate <= range.endDate
+      ),
+    [logs, range.startDate, range.endDate]
+  );
+
+  const handleRangeChange = (next: DateRangeValue) => {
+    setRange(next);
+    setReport(null);
+    setEditedMarkdown('');
+    setIsEditingMarkdown(false);
+    setUsedLocalFallback(false);
+    setRateLimitNotice(null);
+  };
+
+  const handleExpandToAllLogs = () => {
+    const validDates = logs
+      .map((l) => l.logDate)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    if (validDates.length === 0) return;
+    const today = getLocalTodayIso();
+    const earliest = validDates[0];
+    const latest = validDates[validDates.length - 1];
+    handleRangeChange({
+      startDate: earliest,
+      endDate: latest > today ? latest : today,
+      presetId: 'custom',
+    });
+  };
 
   const totalAccomplishments = filteredLogs.reduce(
     (sum, l) => sum + (l.accomplishments?.length || 0),
     0
   );
+  const voiceCount = filteredLogs.filter((l) => l.source === 'voice').length;
+  const textCount = filteredLogs.length - voiceCount;
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = REPORT_FORMATS.findIndex((f) => f.id === format);
+    if (currentIndex === -1) return;
+    let nextIndex = currentIndex;
+    if (e.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % REPORT_FORMATS.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + REPORT_FORMATS.length) % REPORT_FORMATS.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = REPORT_FORMATS.length - 1;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    setFormat(REPORT_FORMATS[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   const handleGenerate = async () => {
     setIsGenerating(true);
@@ -201,6 +288,9 @@ export function Reports() {
         body: JSON.stringify({
           timeframe,
           format,
+          startDate: range.startDate,
+          endDate: range.endDate,
+          rangeLabel,
           logs: filteredLogs,
         }),
       }).catch(() => null);
@@ -224,7 +314,14 @@ export function Reports() {
         setUsedLocalFallback(true);
       }
 
-      const local = buildGroundedLocalReport(filteredLogs, timeframe, activeFormat.label);
+      const local = buildGroundedLocalReport(
+        filteredLogs,
+        timeframe,
+        activeFormat.label,
+        rangeLabel,
+        range.startDate,
+        range.endDate
+      );
       setReport(local);
       setEditedMarkdown(local.fullMarkdown);
     } finally {
@@ -244,73 +341,105 @@ export function Reports() {
     }
   };
 
+  const reportPeriodText = report?.rangeLabel || rangeLabel;
+  const exportFileStem = `sekh-${format}-${range.startDate}-to-${range.endDate}`;
+
+  const handleExportPdf = () => {
+    const content = editedMarkdown || report?.fullMarkdown;
+    if (!content) return;
+    exportAsPdf({
+      title: `${windowTitlePrefix} ${activeFormat.label}`,
+      subtitle: `${reportPeriodText} · Based on ${report?.totalLogsAnalyzed ?? filteredLogs.length} documented entries`,
+      markdown: content,
+    });
+  };
+
+  const handleExportWord = () => {
+    const content = editedMarkdown || report?.fullMarkdown;
+    if (!content) return;
+    exportAsWordDoc({
+      filename: `${exportFileStem}.doc`,
+      title: `${windowTitlePrefix} ${activeFormat.label}`,
+      subtitle: `${reportPeriodText} · Based on ${report?.totalLogsAnalyzed ?? filteredLogs.length} documented entries`,
+      markdown: content,
+    });
+  };
+
   const handleDownloadMarkdown = () => {
     const content = editedMarkdown || report?.fullMarkdown;
     if (!content) return;
-    const blob = new Blob([content], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sekh-${format}-${timeframe}-${new Date().toISOString().split('T')[0]}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportAsMarkdown(`${exportFileStem}.md`, content);
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
-      {/* Header + Period Selector */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-foreground">
-            Reports
-          </h1>
-          <p className="text-[15px] text-foreground-muted mt-1">
-            Turn your documented work history into structured professional documents.
-          </p>
-        </div>
+    <div className="max-w-[1044px] mx-auto px-4 sm:px-8 py-6 lg:py-8 space-y-6">
+      {/* Header: Reports + Reporting Window Picker + Primary Generate */}
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-ink">
+          Reports
+        </h1>
 
-        <div className="relative shrink-0">
-          <label htmlFor="report-period" className="sr-only">
-            Reporting period
-          </label>
-          <select
-            id="report-period"
-            value={timeframe}
-            onChange={(e) => setTimeframe(e.target.value as ReviewTimeframe)}
-            className="w-full sm:w-auto appearance-none h-10 pl-3.5 pr-9 rounded-lg bg-surface border border-border text-[13px] font-medium text-foreground cursor-pointer"
-          >
-            {TIMEFRAME_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="w-4 h-4 text-foreground-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DateRangePicker
+            value={range}
+            onChange={handleRangeChange}
+            activeDates={activeDates}
           />
+
+          {range.presetId !== '7d' && (
+            <button
+              type="button"
+              onClick={() => handleRangeChange(createPresetRange('7d'))}
+              title="Reset to Last 7 days"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-[8px] border border-line bg-surface hover:bg-surface-2 text-[12.5px] font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={isGenerating || filteredLogs.length === 0}
+            className="h-9 inline-flex items-center justify-center gap-2 px-4 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>Generating…</span>
+              </>
+            ) : (
+              <span>Generate</span>
+            )}
+          </button>
         </div>
       </header>
 
-      {/* 5 Report Format Tabs */}
+      {/* Clean Underline Tabs (NO pill boxes) */}
       <div
         role="tablist"
         aria-label="Report format"
-        className="flex items-center gap-6 border-b border-border overflow-x-auto no-scrollbar"
+        onKeyDown={handleTabKeyDown}
+        className="flex items-center gap-6 border-b border-line overflow-x-auto no-scrollbar"
       >
-        {REPORT_FORMATS.map((item) => {
+        {REPORT_FORMATS.map((item, idx) => {
           const active = item.id === format;
           return (
             <button
               key={item.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
               onClick={() => setFormat(item.id)}
-              className={`pb-3 text-[14px] whitespace-nowrap border-b-2 transition-colors cursor-pointer shrink-0 ${
+              className={`relative pb-3 text-[13.5px] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                 active
-                  ? 'border-primary text-foreground font-semibold'
-                  : 'border-transparent text-foreground-muted hover:text-foreground font-medium'
+                  ? 'text-ink font-semibold after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-accent'
+                  : 'text-ink-muted hover:text-ink font-medium'
               }`}
             >
               {item.label}
@@ -319,211 +448,251 @@ export function Reports() {
         })}
       </div>
 
-      {/* Two-Column Overview & Generation Card */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-        <div className="md:col-span-7 rounded-xl bg-surface border border-border p-6 flex flex-col justify-between space-y-6 shadow-sm">
-          <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
-              <FileBarChart2 className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="font-heading text-[20px] font-semibold tracking-[-0.015em] text-foreground">
-                {activeTimeframe.short} {activeFormat.label}
-              </h2>
-              <p className="text-[14px] text-foreground-muted leading-relaxed">
-                {activeFormat.description}
-              </p>
-              <p className="text-[13px] text-foreground-muted tabular-nums pt-1">
-                Documented evidence:{' '}
-                <strong className="text-foreground">{filteredLogs.length}</strong>{' '}
-                {filteredLogs.length === 1 ? 'entry' : 'entries'} ({totalAccomplishments}{' '}
-                {totalAccomplishments === 1 ? 'accomplishment' : 'accomplishments'})
-              </p>
-            </div>
-          </div>
+      {/* 65% / 35% Split: Document View + Quiet Source Grounding */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Document View (65%) */}
+        <section className="lg:col-span-8 min-w-0">
+          {!report ? (
+            <div className="rounded-[10px] bg-surface border border-line p-6 sm:p-8 space-y-5">
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-[10px] bg-accent-bg border border-accent-border text-accent flex items-center justify-center shrink-0">
+                  <FileBarChart2 className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">
+                    {windowTitlePrefix} {activeFormat.label}
+                  </h2>
+                  <p className="text-[14px] text-ink-secondary leading-relaxed max-w-[58ch]">
+                    {activeFormat.description}
+                  </p>
+                </div>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleGenerate}
-              disabled={isGenerating || filteredLogs.length === 0}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[14px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>Generating report…</span>
-                </>
-              ) : (
-                <>
-                  <span>Generate report</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </>
-              )}
-            </button>
+              <div className="pt-4 border-t border-line-subtle flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[13px] text-ink-muted">
+                  {filteredLogs.length > 0 ? (
+                    <>
+                      Ready to generate from{' '}
+                      <span className="sekh-tabular font-medium text-ink">{filteredLogs.length}</span>{' '}
+                      {filteredLogs.length === 1 ? 'entry' : 'entries'} (
+                      <span className="sekh-tabular text-ink-secondary">{rangeLabel}</span>).
+                    </>
+                  ) : logs.length > 0 ? (
+                    <>
+                      No entries logged for{' '}
+                      <span className="sekh-tabular text-ink-secondary">{rangeLabel}</span>.
+                    </>
+                  ) : (
+                    'No journal entries yet.'
+                  )}
+                </p>
 
-            {filteredLogs.length === 0 && (
-              <Link
-                to="/capture?mode=write"
-                className="text-[13px] font-medium text-primary hover:underline"
-              >
-                Capture your first entry →
-              </Link>
-            )}
-          </div>
-        </div>
-
-        <div className="md:col-span-5 rounded-xl bg-surface border border-border p-6 shadow-sm">
-          <h3 className="font-heading text-[16px] font-semibold text-foreground mb-3.5">
-            What&apos;s included
-          </h3>
-          <ul className="space-y-2.5">
-            {activeFormat.includes.map((point) => (
-              <li
-                key={point}
-                className="flex items-start gap-2.5 text-[14px] text-foreground-muted"
-              >
-                <CheckCircle2
-                  className="w-4 h-4 text-primary shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Generated Document Result */}
-      {report && (
-        <section className="rounded-xl bg-surface border border-border overflow-hidden shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-border bg-surface-subtle">
-            <div>
-              <h2 className="font-heading text-[19px] font-semibold text-foreground">
-                {activeTimeframe.short} {activeFormat.label}
-              </h2>
-              <p className="text-[13px] text-foreground-muted tabular-nums mt-0.5">
-                {activeTimeframe.label} · Based on {report.totalLogsAnalyzed} documented{' '}
-                {report.totalLogsAnalyzed === 1 ? 'entry' : 'entries'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditingMarkdown((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[13px] font-medium transition-colors cursor-pointer ${
-                  isEditingMarkdown
-                    ? 'bg-primary-subtle border-primary-border text-primary'
-                    : 'border-border bg-surface hover:bg-surface-elevated text-foreground'
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isEditingMarkdown ? 'Preview' : 'Edit'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors cursor-pointer"
-              >
-                {copied ? (
-                  <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                {filteredLogs.length === 0 ? (
+                  logs.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={handleExpandToAllLogs}
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent hover:underline cursor-pointer"
+                      >
+                        <span>Use all {logs.length} logged entries</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <Link
+                        to="/capture?mode=write"
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline"
+                      >
+                        <span>Log an entry</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  ) : (
+                    <Link
+                      to="/capture?mode=write"
+                      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent hover:underline"
+                    >
+                      <span>Capture your first entry</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
+                  )
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={handleGenerate}
+                    disabled={isGenerating}
+                    className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent hover:underline cursor-pointer disabled:opacity-40"
+                  >
+                    <span>Generate now</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
                 )}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadMarkdown}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[13px] font-semibold transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Export .md</span>
-              </button>
-            </div>
-          </div>
-
-          {rateLimitNotice && (
-            <div className="px-6 py-3 bg-destructive-muted border-b border-destructive/25 flex flex-wrap items-center justify-between gap-3 text-[13px] text-destructive">
-              <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  {rateLimitNotice.message} Showing an offline summary compiled from your local entries below.
-                </span>
               </div>
-              {rateLimitNotice.requiresAuth && (
-                <Link to="/auth" className="font-semibold underline shrink-0 whitespace-nowrap">
-                  Sign in free →
-                </Link>
-              )}
             </div>
-          )}
-
-          {usedLocalFallback && (
-            <div className="px-6 py-3 bg-surface-subtle border-b border-border flex items-center gap-2 text-[13px] text-foreground-muted">
-              <AlertCircle className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-              <span>
-                Generated offline directly from your local journal entries (server unavailable).
-              </span>
-            </div>
-          )}
-
-          <div className="p-6">
-            {isEditingMarkdown ? (
-              <div className="space-y-2">
-                <label htmlFor="report-markdown-editor" className="text-[13px] font-medium text-foreground-muted">
-                  Edit report Markdown
-                </label>
-                <textarea
-                  id="report-markdown-editor"
-                  value={editedMarkdown}
-                  onChange={(e) => setEditedMarkdown(e.target.value)}
-                  rows={16}
-                  className="w-full rounded-lg bg-background border border-border p-4 text-[14px] leading-relaxed text-foreground focus:border-border-focus resize-y"
-                />
-              </div>
-            ) : (
-              <div className="space-y-6 max-w-[65ch]">
-                <div className="space-y-2">
-                  <h3 className="font-heading text-[16px] font-semibold text-foreground">
-                    Executive summary
-                  </h3>
-                  <p className="text-[15px] leading-relaxed text-foreground">
-                    {report.executiveSummary}
+          ) : (
+            <div className="rounded-[10px] bg-surface border border-line overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-line bg-sidebar/40">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-ink">
+                    {windowTitlePrefix} {activeFormat.label}
+                  </h2>
+                  <p className="sekh-tabular text-[12px] text-ink-muted mt-0.5">
+                    {reportPeriodText} · {report.totalLogsAnalyzed} entries analyzed
                   </p>
                 </div>
 
-                {report.impactBreakdown.map((area, idx) => (
-                  <div key={idx} className="space-y-2">
-                    <h3 className="font-heading text-[16px] font-semibold text-foreground">
-                      {area.category}
-                    </h3>
-                    <ul className="space-y-1.5 list-disc pl-5 text-[15px] text-foreground leading-relaxed">
-                      {area.highlights.map((h, i) => (
-                        <li key={i}>{h}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingMarkdown((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer ${
+                      isEditingMarkdown
+                        ? 'bg-accent-bg border-accent-border text-accent'
+                        : 'border-line bg-surface hover:bg-surface-2 text-ink'
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3" aria-hidden="true" />
+                    <span>{isEditingMarkdown ? 'Preview' : 'Edit'}</span>
+                  </button>
 
-                {report.skillsDemonstrated && report.skillsDemonstrated.length > 0 && (
-                  <div className="space-y-2 pt-3 border-t border-border">
-                    <h3 className="font-heading text-[16px] font-semibold text-foreground">
-                      Demonstrated areas
-                    </h3>
-                    <p className="text-[15px] text-foreground-muted leading-relaxed">
-                      {report.skillsDemonstrated.join(' · ')}
-                    </p>
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-line bg-surface hover:bg-surface-2 text-[12px] font-medium text-ink transition-colors cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check className="w-3 h-3 text-accent" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    )}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportWord}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-line bg-surface hover:bg-surface-2 text-[12px] font-medium text-ink transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    <span>.doc</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadMarkdown}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-line bg-surface hover:bg-surface-2 text-[12px] font-medium text-ink transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    <span>.md</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[12px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" aria-hidden="true" />
+                    <span>Export PDF</span>
+                  </button>
+                </div>
+              </div>
+
+              {rateLimitNotice && (
+                <div className="px-5 py-3 bg-danger-bg border-b border-danger/25 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-danger">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {rateLimitNotice.message} Showing an offline summary compiled from your local entries below.
+                    </span>
+                  </div>
+                  {rateLimitNotice.requiresAuth && (
+                    <Link to="/auth" className="font-semibold underline shrink-0 whitespace-nowrap">
+                      Sign in free →
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {usedLocalFallback && (
+                <div className="px-5 py-2.5 bg-surface-2/60 border-b border-line flex items-center gap-2 text-[12.5px] text-ink-secondary">
+                  <AlertCircle className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+                  <span>
+                    Generated offline directly from your local journal entries (server unavailable).
+                  </span>
+                </div>
+              )}
+
+              <div className="p-6">
+                {isEditingMarkdown ? (
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="report-markdown-editor"
+                      className="text-[12.5px] font-medium text-ink-secondary"
+                    >
+                      Edit report Markdown
+                    </label>
+                    <textarea
+                      id="report-markdown-editor"
+                      value={editedMarkdown}
+                      onChange={(e) => setEditedMarkdown(e.target.value)}
+                      rows={16}
+                      className="w-full rounded-[8px] bg-canvas border border-line p-3.5 text-[13.5px] leading-relaxed text-ink focus:border-accent resize-y"
+                    />
+                  </div>
+                ) : (
+                  <div className="max-w-[65ch]">
+                    <MarkdownDocument content={editedMarkdown || report.fullMarkdown} />
                   </div>
                 )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </section>
-      )}
+
+        {/* Right: Quiet Source Grounding Metadata (35%) */}
+        <aside className="lg:col-span-4 min-w-0 space-y-5 lg:sticky lg:top-6">
+          <div className="rounded-[10px] bg-surface border border-line p-5 space-y-4">
+            <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+              Source Grounding
+            </h3>
+
+            <dl className="divide-y divide-line-subtle text-[13px]">
+              <div className="flex items-center justify-between py-2.5 first:pt-0 gap-3">
+                <dt className="text-ink-secondary shrink-0">Reporting window</dt>
+                <dd className="sekh-tabular font-medium text-ink text-right">
+                  {compactRange} ({spanDays}d)
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-secondary">Entries analyzed</dt>
+                <dd className="sekh-tabular font-medium text-ink">{filteredLogs.length}</dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-secondary">Accomplishments</dt>
+                <dd className="sekh-tabular font-medium text-ink">{totalAccomplishments}</dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5 last:pb-0">
+                <dt className="text-ink-secondary">Voice / Text split</dt>
+                <dd className="sekh-tabular font-medium text-ink">
+                  {voiceCount} / {textCount}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="pt-3 border-t border-line-subtle space-y-2">
+              <p className="text-[12px] font-medium text-ink">What&apos;s included</p>
+              <ul className="space-y-1.5 list-disc pl-4 text-[12.5px] text-ink-secondary leading-relaxed">
+                {activeFormat.includes.map((point) => (
+                  <li key={point}>{point}</li>
+                ))}
+              </ul>
+            </div>
+
+            <p className="text-[11.5px] text-ink-muted pt-3 border-t border-line-subtle leading-relaxed">
+              Every claim traces directly to logged Work Journal entries. Unlogged metrics are never fabricated.
+            </p>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

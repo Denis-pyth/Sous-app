@@ -1,4 +1,4 @@
-import type { AIProvider, StandupResult } from './types.js';
+import type { AIProvider, StandupResult, ReviewDateRange } from './types.js';
 import type {
   ReviewTimeframe,
   ReviewFormat,
@@ -35,6 +35,16 @@ Return ONLY valid JSON with this exact schema:
     { "title": string, "due_date": string }
   ]
 }`;
+
+const TIMEFRAME_LABELS: Record<ReviewTimeframe, string> = {
+  '1_week': 'Past 1 week (7 days)',
+  '1_month': 'Past 1 month',
+  '3_months': 'Past 3 months',
+  '6_months': 'Past 6 months',
+  '1_year': 'Past 1 year',
+  all: 'All logged history',
+  custom: 'Custom date range',
+};
 
 const REVIEW_SYSTEM_PROMPT = `You are SEKH, a professional work documentation synthesizer for professionals across all industries.
 You are given a chronological record of a user's documented daily work journal entries.
@@ -135,7 +145,8 @@ export class OpenAICompatibleProvider implements AIProvider {
   async generateReview(
     logs: Partial<WorkLogDTO>[],
     timeframe: ReviewTimeframe,
-    format: ReviewFormat = 'executive_appraisal'
+    format: ReviewFormat = 'executive_appraisal',
+    range?: ReviewDateRange
   ): Promise<GenerateReviewResponse> {
     if (!this.apiKey) {
       throw new Error(
@@ -150,7 +161,13 @@ export class OpenAICompatibleProvider implements AIProvider {
       )
       .join('\n\n');
 
-    const userPrompt = `Target Timeframe: ${timeframe}\nDesired Output Format: ${format}\n\nWORK JOURNAL ENTRIES (${logs.length} Total):\n"""\n${formattedLogs}\n"""`;
+    const timeframeText =
+      range?.rangeLabel ||
+      (range?.startDate && range?.endDate
+        ? `${range.startDate} to ${range.endDate}`
+        : TIMEFRAME_LABELS[timeframe] || timeframe);
+
+    const userPrompt = `Target Timeframe: ${timeframeText}\nDesired Output Format: ${format}\n\nWORK JOURNAL ENTRIES (${logs.length} Total):\n"""\n${formattedLogs}\n"""`;
 
     const endpoint = `${this.baseUrl}/chat/completions`;
 
@@ -194,6 +211,9 @@ export class OpenAICompatibleProvider implements AIProvider {
         impactBreakdown: Array.isArray(parsed.impactBreakdown) ? parsed.impactBreakdown : [],
         skillsDemonstrated: Array.isArray(parsed.skillsDemonstrated) ? parsed.skillsDemonstrated : [],
         fullMarkdown: parsed.fullMarkdown || `# Performance Review\n\n${parsed.executiveSummary}`,
+        startDate: range?.startDate,
+        endDate: range?.endDate,
+        rangeLabel: range?.rangeLabel,
       };
     } catch (parseErr) {
       throw new Error(`Failed to parse ${this.name} review response: ${(parseErr as Error).message}`);

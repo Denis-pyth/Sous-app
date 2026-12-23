@@ -42,7 +42,14 @@ export interface CaptureResponse {
 // Long-Term Appraisal & Brag Sheet Generator (3-6 Months)
 // -----------------------------------------------------------------------------
 
-export type ReviewTimeframe = '1_month' | '3_months' | '6_months' | '1_year' | 'all';
+export type ReviewTimeframe =
+  | '1_week'
+  | '1_month'
+  | '3_months'
+  | '6_months'
+  | '1_year'
+  | 'all'
+  | 'custom';
 export type ReviewFormat =
   | 'executive_appraisal'
   | 'promotion_packet'
@@ -54,6 +61,9 @@ export type ReviewFormat =
 export interface GenerateReviewRequest {
   timeframe: ReviewTimeframe;
   format?: ReviewFormat;
+  startDate?: string;
+  endDate?: string;
+  rangeLabel?: string;
 }
 
 export interface ReviewImpactArea {
@@ -68,6 +78,9 @@ export interface GenerateReviewResponse {
   impactBreakdown: ReviewImpactArea[];
   skillsDemonstrated: string[];
   fullMarkdown: string;
+  startDate?: string;
+  endDate?: string;
+  rangeLabel?: string;
 }
 
 // -----------------------------------------------------------------------------

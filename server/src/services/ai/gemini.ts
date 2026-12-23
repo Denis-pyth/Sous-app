@@ -2,6 +2,7 @@ import { GoogleGenerativeAI, SchemaType, type ResponseSchema } from '@google/gen
 import type {
   AIProvider,
   StandupResult,
+  ReviewDateRange,
 } from './types.js';
 import type {
   ReviewTimeframe,
@@ -39,6 +40,16 @@ Return ONLY valid JSON with this exact schema:
     { "title": string, "due_date": string }
   ]
 }`;
+
+const TIMEFRAME_LABELS: Record<ReviewTimeframe, string> = {
+  '1_week': 'Past 1 week (7 days)',
+  '1_month': 'Past 1 month',
+  '3_months': 'Past 3 months',
+  '6_months': 'Past 6 months',
+  '1_year': 'Past 1 year',
+  all: 'All logged history',
+  custom: 'Custom date range',
+};
 
 const REVIEW_FORMAT_GUIDES: Record<ReviewFormat, string> = {
   executive_appraisal:
@@ -251,7 +262,8 @@ export class GeminiProvider implements AIProvider {
   async generateReview(
     logs: Partial<WorkLogDTO>[],
     timeframe: ReviewTimeframe,
-    format: ReviewFormat = 'executive_appraisal'
+    format: ReviewFormat = 'executive_appraisal',
+    range?: ReviewDateRange
   ): Promise<GenerateReviewResponse> {
     if (!this.apiKey) {
       throw new Error(
@@ -270,9 +282,15 @@ export class GeminiProvider implements AIProvider {
     const formatGuide =
       REVIEW_FORMAT_GUIDES[format] || REVIEW_FORMAT_GUIDES.executive_appraisal;
 
+    const timeframeText =
+      range?.rangeLabel ||
+      (range?.startDate && range?.endDate
+        ? `${range.startDate} to ${range.endDate}`
+        : TIMEFRAME_LABELS[timeframe] || timeframe);
+
     const prompt = `${REVIEW_SYSTEM_PROMPT}
 
-Target Timeframe: ${timeframe}
+Target Timeframe: ${timeframeText}
 Desired Output Format: ${format}
 Format Instruction: ${formatGuide}
 
@@ -305,6 +323,9 @@ ${formattedLogs || 'No specific past entries.'}
         impactBreakdown: Array.isArray(parsed.impactBreakdown) ? parsed.impactBreakdown : [],
         skillsDemonstrated: Array.isArray(parsed.skillsDemonstrated) ? parsed.skillsDemonstrated : [],
         fullMarkdown: parsed.fullMarkdown || `# Performance Review\n\n${parsed.executiveSummary}`,
+        startDate: range?.startDate,
+        endDate: range?.endDate,
+        rangeLabel: range?.rangeLabel,
       };
     } catch (parseErr) {
       throw new Error(`Failed to parse Gemini review output: ${(parseErr as Error).message}`);
