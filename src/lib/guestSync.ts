@@ -11,6 +11,51 @@ export const DATA_SYNCED_EVENT = 'sekh:data-synced';
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export function reminderDedupeKey(item: {
+  title: string;
+  due_date?: string | null;
+  is_completed?: boolean;
+}): string {
+  return `${item.title.trim().toLowerCase()}|${item.due_date || ''}|${item.is_completed ? '1' : '0'}`;
+}
+
+/**
+ * Deduplicates reminders by (normalized title, due_date, is_completed).
+ * Prefers server-synced UUID records over temporary local IDs and preserves
+ * `is_important: true` if either duplicate was starred.
+ */
+export function dedupeReminders(items: Reminder[]): Reminder[] {
+  const indexByKey = new Map<string, number>();
+  const result: Reminder[] = [];
+
+  for (const item of items) {
+    if (!item || typeof item.title !== 'string') continue;
+    const key = reminderDedupeKey(item);
+    const existingIdx = indexByKey.get(key);
+
+    if (existingIdx === undefined) {
+      indexByKey.set(key, result.length);
+      result.push(item);
+      continue;
+    }
+
+    const existing = result[existingIdx];
+    const existingIsUuid = UUID_REGEX.test(existing.id);
+    const candidateIsUuid = UUID_REGEX.test(item.id);
+    const keepCandidate = !existingIsUuid && candidateIsUuid;
+
+    const preferred = keepCandidate ? item : existing;
+    const secondary = keepCandidate ? existing : item;
+
+    result[existingIdx] = {
+      ...preferred,
+      is_important: Boolean(preferred.is_important || secondary.is_important),
+    };
+  }
+
+  return result;
+}
+
 const syncedUsers = new Set<string>();
 const inFlightUsers = new Map<string, Promise<void>>();
 
@@ -116,9 +161,10 @@ export function syncGuestDataToAccount(userId: string): Promise<void> {
         }
       }
 
-      // 2. Batch-migrate unsynced reminders
-      const localReminders = readJsonArray<Reminder>(REMINDERS_STORAGE_KEY);
-      const unsyncedReminders = localReminders.filter(
+      // 2. Batch-migrate unsynced reminders (deduplicated first)
+      const dedupedLocal = dedupeReminders(readJsonArray<Reminder>(REMINDERS_STORAGE_KEY));
+      writeJsonArray(REMINDERS_STORAGE_KEY, dedupedLocal);
+      const unsyncedReminders = dedupedLocal.filter(
         (r) => r && typeof r.id === 'string' && !UUID_REGEX.test(r.id)
       );
 

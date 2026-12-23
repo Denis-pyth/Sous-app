@@ -7,7 +7,13 @@ import { AddReminderBar } from '../components/AddReminderBar';
 import { EditReminderModal, type ReminderUpdates } from '../components/EditReminderModal';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
-import { DATA_SYNCED_EVENT, REMINDERS_STORAGE_KEY, UUID_REGEX } from '../lib/guestSync';
+import {
+  DATA_SYNCED_EVENT,
+  REMINDERS_STORAGE_KEY,
+  UUID_REGEX,
+  dedupeReminders,
+  reminderDedupeKey,
+} from '../lib/guestSync';
 import type { Reminder } from '../types/reminder';
 import type { ReminderDTO } from '../types/contracts';
 
@@ -49,7 +55,13 @@ export function Reminders() {
       const stored = localStorage.getItem(REMINDERS_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          const deduped = dedupeReminders(parsed);
+          if (deduped.length !== parsed.length) {
+            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(deduped));
+          }
+          return deduped;
+        }
       }
     } catch {
       // ignore
@@ -58,9 +70,10 @@ export function Reminders() {
   });
 
   const saveLocalReminders = useCallback((items: Reminder[]) => {
-    setReminders(items);
+    const deduped = dedupeReminders(items);
+    setReminders(deduped);
     try {
-      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(items));
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(deduped));
     } catch {
       // ignore
     }
@@ -82,7 +95,7 @@ export function Reminders() {
         const unsyncedLocal = localItems.filter(
           (r) => !UUID_REGEX.test(r.id) && !serverIds.has(r.id)
         );
-        const merged = [...unsyncedLocal, ...serverReminders];
+        const merged = dedupeReminders([...unsyncedLocal, ...serverReminders]);
         try {
           localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(merged));
         } catch {
@@ -101,7 +114,13 @@ export function Reminders() {
       try {
         const stored = localStorage.getItem(REMINDERS_STORAGE_KEY);
         const parsed = stored ? JSON.parse(stored) : [];
-        if (Array.isArray(parsed)) setReminders(parsed);
+        if (Array.isArray(parsed)) {
+          const deduped = dedupeReminders(parsed);
+          if (deduped.length !== parsed.length) {
+            localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(deduped));
+          }
+          setReminders(deduped);
+        }
       } catch {
         // ignore
       }
@@ -175,6 +194,15 @@ export function Reminders() {
   };
 
   const handleAdd = async (title: string, dueDate?: string, dueTime?: string) => {
+    const normalizedKey = reminderDedupeKey({
+      title,
+      due_date: dueDate || null,
+      is_completed: false,
+    });
+    if (reminders.some((r) => !r.is_completed && reminderDedupeKey(r) === normalizedKey)) {
+      return;
+    }
+
     const tempId = `rem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const nowIso = new Date().toISOString();
     const newReminder: Reminder = {

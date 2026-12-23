@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../../hooks/useAuth';
-import { REMINDERS_STORAGE_KEY } from '../../../lib/guestSync';
+import {
+  REMINDERS_STORAGE_KEY,
+  dedupeReminders,
+  reminderDedupeKey,
+} from '../../../lib/guestSync';
 import type { TodoItem } from '../types';
 import type { Reminder } from '../../../types/reminder';
 
@@ -149,12 +153,28 @@ export function useIntegrationDispatch() {
     setRemindersStatus({ loading: true, done: false, error: null });
     try {
       const existingRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
-      const existing: Reminder[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const parsedExisting: Reminder[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const existing = dedupeReminders(parsedExisting);
 
       const nowIso = new Date().toISOString();
       const todayDate = nowIso.split('T')[0];
 
-      const newReminders: Reminder[] = todos.map((todo, idx) => ({
+      const existingActiveKeys = new Set(
+        existing.filter((r) => !r.is_completed).map((r) => reminderDedupeKey(r))
+      );
+
+      const freshTodos = todos.filter((todo) => {
+        const key = reminderDedupeKey({
+          title: todo.title,
+          due_date: todo.due_date || todayDate,
+          is_completed: false,
+        });
+        if (existingActiveKeys.has(key)) return false;
+        existingActiveKeys.add(key);
+        return true;
+      });
+
+      const newReminders: Reminder[] = freshTodos.map((todo, idx) => ({
         id: `rem-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
         user_id: 'guest',
         title: todo.title,
@@ -169,19 +189,17 @@ export function useIntegrationDispatch() {
         updated_at: nowIso,
       }));
 
-      localStorage.setItem(
-        REMINDERS_STORAGE_KEY,
-        JSON.stringify([...newReminders, ...existing])
-      );
+      const nextLocal = dedupeReminders([...newReminders, ...existing]);
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextLocal));
 
-      // Background sync batch to PostgreSQL only when authenticated
-      if (isAuthenticated) {
+      // Background sync only genuinely new todos to PostgreSQL when authenticated
+      if (isAuthenticated && freshTodos.length > 0) {
         fetch(`${API_BASE_URL}/api/reminders`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
-            items: todos.map((t) => ({
+            items: freshTodos.map((t) => ({
               title: t.title,
               dueDate: t.due_date || todayDate,
               source: 'work_capture',

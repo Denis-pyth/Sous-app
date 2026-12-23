@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
-import { DATA_SYNCED_EVENT, REMINDERS_STORAGE_KEY } from '../lib/guestSync';
+import {
+  DATA_SYNCED_EVENT,
+  REMINDERS_STORAGE_KEY,
+  dedupeReminders,
+} from '../lib/guestSync';
 import type { Reminder } from '../types/reminder';
 
 function getTimeGreeting(): string {
@@ -27,7 +31,7 @@ function loadLocalReminders(): Reminder[] {
     const raw = localStorage.getItem(REMINDERS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? dedupeReminders(parsed) : [];
   } catch {
     return [];
   }
