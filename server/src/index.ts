@@ -6,7 +6,8 @@ import { pushToNotion } from './services/integrations/notion.js';
 import { pushToJira } from './services/integrations/jira.js';
 import { pushToSlack } from './services/integrations/slack.js';
 import { pushToGoogleCalendar } from './services/integrations/googleCalendar.js';
-import { createAuthMiddleware } from './auth.js';
+import { createAuthMiddleware, getConfiguredAuthProviders } from './auth.js';
+import { createAiRateLimit } from './middleware/aiRateLimit.js';
 import workLogsRouter from './routes/workLogs.js';
 import remindersRouter from './routes/reminders.js';
 import slackOAuthRouter, {
@@ -25,12 +26,15 @@ import googleCalendarOAuthRouter, {
   getValidGoogleCalendarConnection,
   type GoogleCalendarConnectionMetadata,
 } from './routes/googleCalendarOAuth.js';
-import { resolveActiveUserId } from './middleware/userContext.js';
+import { resolveActiveUserId, UnauthorizedSessionError } from './middleware/userContext.js';
 import type { CaptureRequest, CaptureResponse, TranscribeAudioRequest } from './contracts/index.js';
 
 dotenv.config();
 
+const MAX_AUDIO_BASE64_LENGTH = 12 * 1024 * 1024; // ~9 MB raw audio (2-min compressed cap)
+
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 const allowedOrigins = (
@@ -116,40 +120,17 @@ function toPublicAIError(
   }
 }
 
-// Auth provider availability & passwordless email sign-in status
+// Auth provider availability (Google, GitHub, Resend Email magic link)
 app.get('/api/auth-meta/providers', (_req, res) => {
-  res.json({
-    google: Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET),
-    github: Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET),
-    emailMagicLink: Boolean(process.env.RESEND_API_KEY || process.env.EMAIL_SERVER),
-  });
+  res.json(getConfiguredAuthProviders());
 });
 
-app.post('/api/auth-meta/email-link', (req, res) => {
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Enter a valid email address in the format you@company.com.' });
-  }
-  const configured = Boolean(process.env.RESEND_API_KEY || process.env.EMAIL_SERVER);
-  if (!configured) {
-    return res.status(503).json({
-      error:
-        'Passwordless email sign-in is not configured on this server yet. Use Google/GitHub sign-in or continue in Guest mode.',
-      configured: false,
-    });
-  }
-  return res.json({
-    sent: true,
-    message: `If an email transport is active, a one-time sign-in link has been sent to ${email}.`,
-  });
-});
-
-// Persistent CRUD routes (PostgreSQL via Drizzle, graceful 503 when DB is offline)
+// Persistent CRUD routes (PostgreSQL via Drizzle; 401 in prod without session, 503 when DB offline)
 app.use('/api/work-logs', workLogsRouter);
 app.use('/api/reminders', remindersRouter);
 
 // Work Capture & Standup Transformation
-app.post('/api/capture', async (req, res) => {
+app.post('/api/capture', ...createAiRateLimit('capture'), async (req, res) => {
   try {
     const { rawText, format = 'concise_slack' } = req.body as CaptureRequest;
 
@@ -175,12 +156,17 @@ app.post('/api/capture', async (req, res) => {
   }
 });
 
-// Hands-Free Voice Note Transcription (Gemini 2.5 Flash multimodal audio)
-app.post('/api/capture/transcribe', async (req, res) => {
+// Hands-Free Voice Note Transcription (Gemini multimodal audio, up to 2 minutes)
+app.post('/api/capture/transcribe', ...createAiRateLimit('transcribe'), async (req, res) => {
   try {
     const { audioBase64, mimeType } = req.body as TranscribeAudioRequest;
     if (!audioBase64) {
       return res.status(400).json({ error: 'Audio payload is required for transcription.' });
+    }
+    if (audioBase64.length > MAX_AUDIO_BASE64_LENGTH) {
+      return res.status(413).json({
+        error: 'Recording is too large. Please keep voice notes under 2 minutes.',
+      });
     }
 
     const provider = getAIProvider();
@@ -202,7 +188,7 @@ app.post('/api/capture/transcribe', async (req, res) => {
 });
 
 // 3-to-6 Month Performance Appraisal & Brag Sheet Generator
-app.post('/api/work-logs/generate-review', async (req, res) => {
+app.post('/api/work-logs/generate-review', ...createAiRateLimit('report'), async (req, res) => {
   try {
     const { timeframe = '3_months', format = 'executive_appraisal', logs = [] } = req.body;
 
@@ -251,8 +237,8 @@ app.get('/api/integrations/status', (req, res) => {
         (process.env.SLACK_CLIENT_SECRET || process.env.AUTH_SLACK_SECRET)
     ),
     googleCalendarOAuthConfigured: Boolean(
-      (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.AUTH_GOOGLE_ID) &&
-        (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET)
+      (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.AUTH_GOOGLE_ID || process.env.GOOGLE_CLIENT_ID) &&
+        (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET || process.env.GOOGLE_CLIENT_SECRET)
     ),
   });
 });
@@ -302,6 +288,9 @@ app.post('/api/integrations/google-calendar/push', async (req, res) => {
     });
     return res.json(result);
   } catch (err: unknown) {
+    if (err instanceof UnauthorizedSessionError) {
+      return res.status(401).json({ error: err.message, code: 'UNAUTHORIZED' });
+    }
     const message = err instanceof Error ? err.message : 'Failed to push to Google Calendar';
     console.error('[POST /api/integrations/google-calendar/push] Error:', message);
     return res.status(500).json({ error: message });
@@ -329,7 +318,10 @@ app.post('/api/integrations/slack/push', async (req, res) => {
         channelId = meta.channelId || undefined;
         savedWebhookUrl = meta.webhookUrl || undefined;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedSessionError) {
+        return res.status(401).json({ error: err.message, code: 'UNAUTHORIZED' });
+      }
       // DB offline or no OAuth connection — fall back to manual/env webhook
     }
 
@@ -367,7 +359,10 @@ app.post('/api/integrations/notion/push', async (req, res) => {
         oauthToken = conn.accessToken || undefined;
         savedDatabaseId = meta.databaseId || undefined;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedSessionError) {
+        return res.status(401).json({ error: err.message, code: 'UNAUTHORIZED' });
+      }
       // DB offline or no OAuth connection — fall back to env/provided credentials
     }
 
@@ -408,7 +403,10 @@ app.post('/api/integrations/jira/push', async (req, res) => {
         siteUrl = meta.siteUrl || undefined;
         savedProjectKey = meta.projectKey || undefined;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedSessionError) {
+        return res.status(401).json({ error: err.message, code: 'UNAUTHORIZED' });
+      }
       // DB offline or no OAuth connection — fall back to env/provided credentials
     }
 

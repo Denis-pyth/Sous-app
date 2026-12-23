@@ -7,6 +7,7 @@ import type { ReminderDTO, ReminderSource } from '../contracts/index.js';
 import {
   resolveActiveUserId,
   DatabaseUnavailableError,
+  UnauthorizedSessionError,
   isDatabaseConnectionError,
 } from '../middleware/userContext.js';
 
@@ -56,6 +57,12 @@ function toReminderDTO(row: Reminder): ReminderDTO {
 }
 
 function handleRouteError(res: any, err: unknown, label: string) {
+  if (err instanceof UnauthorizedSessionError) {
+    return res.status(401).json({
+      error: err.message,
+      code: 'UNAUTHORIZED',
+    });
+  }
   if (err instanceof DatabaseUnavailableError || isDatabaseConnectionError(err)) {
     return res.status(503).json({
       error: 'Database unavailable — continuing in local-first mode.',

@@ -36,38 +36,48 @@ export function isDatabaseConnectionError(err: unknown): boolean {
 }
 
 export class UnauthorizedSessionError extends Error {
-  constructor(message = 'Authentication required to connect workspace integrations.') {
+  constructor(message = 'Authentication required. Please sign in to access your workspace.') {
     super(message);
     this.name = 'UnauthorizedSessionError';
   }
 }
 
 /**
- * Resolves the active user's UUID from Auth.js session, or falls back to
- * a deterministic local workspace user when running solo without OAuth.
+ * Safely inspects the Auth.js session and returns the user UUID or null.
+ * Never throws and never creates a fallback user.
+ */
+export async function optionalSessionUserId(req: Request): Promise<string | null> {
+  if (authConfig.providers.length === 0) {
+    return null;
+  }
+  try {
+    const session = await getSession(req, authConfig as any);
+    const sessionUserId = (session?.user as { id?: string } | undefined)?.id;
+    return sessionUserId || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the active user's UUID from Auth.js session.
+ * - In production: strictly requires a valid Auth.js session (throws 401 otherwise).
+ * - In local development/test: falls back to a deterministic local workspace user.
  */
 export async function resolveActiveUserId(
   req: Request,
-  options?: { requireSessionInProd?: boolean }
+  _options?: { requireSessionInProd?: boolean }
 ): Promise<string> {
-  // 1. Check Auth.js session if OAuth providers are configured
-  if (authConfig.providers.length > 0) {
-    try {
-      const session = await getSession(req, authConfig as any);
-      const sessionUserId = (session?.user as { id?: string } | undefined)?.id;
-      if (sessionUserId) {
-        return sessionUserId;
-      }
-    } catch {
-      // Fall through below
-    }
-
-    if (options?.requireSessionInProd && process.env.NODE_ENV === 'production') {
-      throw new UnauthorizedSessionError();
-    }
+  const sessionUserId = await optionalSessionUserId(req);
+  if (sessionUserId) {
+    return sessionUserId;
   }
 
-  // 2. Fallback to deterministic local owner user in PostgreSQL
+  if (process.env.NODE_ENV === 'production') {
+    throw new UnauthorizedSessionError();
+  }
+
+  // Local development / test fallback only
   if (cachedLocalUserId) {
     return cachedLocalUserId;
   }
