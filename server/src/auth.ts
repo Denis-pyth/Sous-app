@@ -169,7 +169,10 @@ function buildMagicLinkHtml(url: string): string {
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:460px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E9E5;border-radius:12px;padding:32px;">
       <tr>
         <td>
-          <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#14583D;margin-bottom:4px;">SEKH</div>
+          <div style="margin-bottom:4px;">
+            <img src="${escapeHtml(primaryClientOrigin)}/sekh-logo.png" width="32" height="32" alt="SEKH" style="display:inline-block;vertical-align:middle;border-radius:8px;margin-right:10px;" />
+            <span style="display:inline-block;vertical-align:middle;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#14583D;">SEKH</span>
+          </div>
           <div style="font-size:13px;color:#747B75;margin-bottom:24px;">Your work. Documented.</div>
           <h1 style="font-size:20px;font-weight:600;margin:0 0 12px 0;color:#202522;">Sign in to your workspace</h1>
           <p style="font-size:14px;line-height:1.6;color:#4B524D;margin:0 0 24px 0;">
