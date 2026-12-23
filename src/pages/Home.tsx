@@ -13,31 +13,27 @@ import {
   Check,
   Pencil,
   Trash2,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
   Inbox,
-  ChevronDown,
 } from 'lucide-react';
 import { useWorkJournal, type WorkLogUpdates } from '../features/journal/useWorkJournal';
 import { ModalDialog } from '../components/ModalDialog';
+import { MarkdownDocument } from '../components/MarkdownDocument';
+import {
+  buildJournalMarkdown,
+  exportAsMarkdown,
+  exportAsPdf,
+  exportAsWordDoc,
+} from '../lib/exportDocument';
+import { DATA_SYNCED_EVENT } from '../lib/guestSync';
 import type { WorkLogDTO, JournalDateGroup } from '../features/journal/types';
 
-type DateRangeFilter = 'all' | '7d' | '30d' | '90d';
+type DateRangeFilter = '7d' | '30d' | '90d' | 'all';
 
 const DATE_RANGES: { id: DateRangeFilter; label: string }[] = [
-  { id: 'all', label: 'All time' },
-  { id: '7d', label: 'Last 7 days' },
-  { id: '30d', label: 'This month' },
-  { id: '90d', label: 'Last 3 months' },
-];
-
-const GROUP_OPTIONS: { id: 'all' | JournalDateGroup; label: string }[] = [
-  { id: 'all', label: 'All entries' },
-  { id: 'Today', label: 'Today' },
-  { id: 'Yesterday', label: 'Yesterday' },
-  { id: 'This Week', label: 'This Week' },
-  { id: 'Earlier', label: 'Earlier' },
+  { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
+  { id: '90d', label: '90d' },
+  { id: 'all', label: 'All' },
 ];
 
 function formatEntryDate(logDate: string): string {
@@ -64,12 +60,14 @@ export function Home() {
 
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') || '');
   const [dateRange, setDateRange] = useState<DateRangeFilter>('all');
-  const [activeGroup, setActiveGroup] = useState<'all' | JournalDateGroup>('all');
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(
     () => searchParams.get('entry')
   );
+  const [mobileModalOpen, setMobileModalOpen] = useState(() => Boolean(searchParams.get('entry')));
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   // Sync URL query params (?q= or ?entry=)
   useEffect(() => {
@@ -80,8 +78,23 @@ export function Home() {
     const entryParam = searchParams.get('entry');
     if (entryParam) {
       setSelectedEntryId(entryParam);
+      if (window.innerWidth < 1024) {
+        setMobileModalOpen(true);
+      }
     }
   }, [searchParams]);
+
+  // Close export popover on outside click
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [exportMenuOpen]);
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -132,29 +145,43 @@ export function Home() {
       .filter((g) => g.logs.length > 0);
   }, [filteredLogs]);
 
-  const groupCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: filteredLogs.length };
-    for (const g of grouped) counts[g.group] = g.logs.length;
-    return counts;
-  }, [grouped, filteredLogs.length]);
+  // Keep desktop inspector populated with the first visible entry when none is selected
+  const activeEntry = useMemo(() => {
+    if (selectedEntryId) {
+      const exact = filteredLogs.find((l) => l.id === selectedEntryId);
+      if (exact) return exact;
+      const fromAll = logs.find((l) => l.id === selectedEntryId);
+      if (fromAll) return fromAll;
+    }
+    return filteredLogs[0] || null;
+  }, [filteredLogs, logs, selectedEntryId]);
 
-  const visibleGroups =
-    activeGroup === 'all' ? grouped : grouped.filter((g) => g.group === activeGroup);
+  const handleSelectEntry = (entryId: string) => {
+    setSelectedEntryId(entryId);
+    if (window.innerWidth < 1024) {
+      setMobileModalOpen(true);
+    }
+  };
 
-  const selectedEntry = useMemo(
-    () => logs.find((l) => l.id === selectedEntryId) || null,
-    [logs, selectedEntryId]
-  );
-
-  const closeDetail = () => {
-    setSelectedEntryId(null);
+  const closeMobileModal = () => {
+    setMobileModalOpen(false);
     if (searchParams.has('entry')) {
       searchParams.delete('entry');
       setSearchParams(searchParams, { replace: true });
     }
   };
 
+  const handleDeleteEntry = (id: string) => {
+    deleteLog(id);
+    if (selectedEntryId === id) {
+      setSelectedEntryId(null);
+    }
+    setMobileModalOpen(false);
+    window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
+  };
+
   const handleExportJson = () => {
+    setExportMenuOpen(false);
     const blob = new Blob([JSON.stringify(logs, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -166,22 +193,39 @@ export function Home() {
     setTimeout(() => setBackupNotice(null), 3500);
   };
 
+  const handleExportPdf = () => {
+    setExportMenuOpen(false);
+    const md = buildJournalMarkdown(logs);
+    exportAsPdf({
+      title: 'Work Journal',
+      subtitle: `${logs.length} documented ${logs.length === 1 ? 'entry' : 'entries'}`,
+      markdown: md,
+    });
+  };
+
+  const handleExportWord = () => {
+    setExportMenuOpen(false);
+    const md = buildJournalMarkdown(logs);
+    exportAsWordDoc({
+      filename: `sekh-work-journal-${new Date().toISOString().split('T')[0]}.doc`,
+      title: 'Work Journal',
+      subtitle: `${logs.length} documented ${logs.length === 1 ? 'entry' : 'entries'}`,
+      markdown: md,
+    });
+    setBackupNotice(`Exported ${logs.length} entries to Word (.doc).`);
+    setTimeout(() => setBackupNotice(null), 3500);
+  };
+
   const handleExportMarkdown = () => {
-    const md = logs
-      .map((l) => `# ${l.logDate}\n\n${l.statusUpdate}\n`)
-      .join('\n---\n\n');
-    const blob = new Blob([md], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sekh-work-journal-${new Date().toISOString().split('T')[0]}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setExportMenuOpen(false);
+    const md = buildJournalMarkdown(logs);
+    exportAsMarkdown(`sekh-work-journal-${new Date().toISOString().split('T')[0]}.md`, md);
     setBackupNotice(`Exported ${logs.length} entries to Markdown.`);
     setTimeout(() => setBackupNotice(null), 3500);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setExportMenuOpen(false);
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -193,6 +237,7 @@ export function Home() {
       }
       const count = importLogs(parsed);
       setBackupNotice(`Imported ${count} entries into your Journal.`);
+      window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
     } catch {
       setBackupNotice('Could not read backup file. Make sure it is valid JSON.');
     } finally {
@@ -202,63 +247,118 @@ export function Home() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-heading text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-foreground">
-              Journal
-            </h1>
-            <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-muted">
-              {syncStatus === 'synced' ? (
-                <>
-                  <Cloud className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-                  <span>Synced</span>
-                </>
-              ) : (
-                <>
-                  <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Local-first</span>
-                </>
-              )}
-            </span>
-          </div>
-          <p className="text-[15px] text-foreground-muted mt-1">
-            Your complete work history, organised chronologically.
-          </p>
+    <div className="max-w-[1044px] mx-auto px-4 sm:px-8 py-6 lg:py-8 space-y-6">
+      {/* Header: Work Journal + Range Segmented Filter + Export */}
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-ink">
+            Work Journal
+          </h1>
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-muted">
+            {syncStatus === 'synced' ? (
+              <>
+                <Cloud className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                <span>Synced</span>
+              </>
+            ) : (
+              <>
+                <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Local</span>
+              </>
+            )}
+          </span>
         </div>
 
-        {/* Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportMarkdown}
-            disabled={logs.length === 0}
-            className="h-9 px-3 rounded-lg text-[13px] font-medium bg-surface hover:bg-surface-elevated text-foreground border border-border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Segmented Range Filter: 7d / 30d / 90d / All */}
+          <div
+            role="radiogroup"
+            aria-label="Date range"
+            className="inline-flex items-center p-0.5 rounded-[8px] bg-surface-2 border border-line"
           >
-            <Download className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
-            <span>Markdown</span>
-          </button>
+            {DATE_RANGES.map((opt) => {
+              const active = dateRange === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDateRange(opt.id)}
+                  className={`px-3 py-1.5 rounded-[6px] text-[12px] sekh-tabular transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-surface text-ink font-semibold shadow-sm'
+                      : 'text-ink-muted hover:text-ink font-medium'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <button
-            type="button"
-            onClick={handleExportJson}
-            disabled={logs.length === 0}
-            className="h-9 px-3 rounded-lg text-[13px] font-medium bg-surface hover:bg-surface-elevated text-foreground border border-border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <Download className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
-            <span>JSON</span>
-          </button>
+          {/* Export Dropdown (.md / .json / Import) */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-expanded={exportMenuOpen}
+              className="h-9 px-3 rounded-[8px] bg-surface border border-line hover:border-line-focus text-[13px] font-medium text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+              <span>Export</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="h-9 px-3 rounded-lg text-[13px] font-medium bg-surface hover:bg-surface-elevated text-foreground border border-border inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
-            <span>Import</span>
-          </button>
+            {exportMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-48 rounded-[8px] bg-surface border border-line shadow-md py-1 z-30">
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={logs.length === 0}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-ink hover:bg-surface-2 text-left disabled:opacity-40 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                  <span>PDF document</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportWord}
+                  disabled={logs.length === 0}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-ink hover:bg-surface-2 text-left disabled:opacity-40 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Word (.doc)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportMarkdown}
+                  disabled={logs.length === 0}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-ink hover:bg-surface-2 text-left disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Markdown (.md)</span>
+                </button>
+                <div className="border-t border-line my-1" />
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  disabled={logs.length === 0}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] text-ink-muted hover:text-ink hover:bg-surface-2 text-left disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>JSON backup</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] text-ink-muted hover:text-ink hover:bg-surface-2 text-left cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import JSON</span>
+                </button>
+              </div>
+            )}
+          </div>
           <input
             ref={fileInputRef}
             type="file"
@@ -270,7 +370,7 @@ export function Home() {
           <button
             type="button"
             onClick={() => navigate('/capture?mode=write')}
-            className="h-9 px-4 rounded-lg text-[13px] font-semibold bg-primary hover:bg-primary-hover text-primary-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>New entry</span>
@@ -281,156 +381,106 @@ export function Home() {
       {backupNotice && (
         <div
           role="status"
-          className="px-4 py-3 rounded-lg bg-primary-subtle border border-primary-border text-[13px] text-primary font-medium"
+          className="px-4 py-2.5 rounded-[8px] bg-accent-bg border border-accent-border text-[13px] text-accent font-medium"
         >
           {backupNotice}
         </div>
       )}
 
-      {/* Search & Date Range Bar */}
-      <search className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <div className="relative flex-1">
-          <Search
-            className="w-4 h-4 text-foreground-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search entries, outcomes, or obstacles…"
-            aria-label="Search journal entries"
-            className="w-full h-10 pl-10 pr-16 rounded-lg bg-surface border border-border text-[14px] text-foreground placeholder:text-foreground-muted/70 focus:border-border-focus transition-colors"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-foreground-muted hover:text-foreground cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        <div className="relative shrink-0">
-          <label htmlFor="journal-date-range" className="sr-only">
-            Filter by date range
-          </label>
-          <select
-            id="journal-date-range"
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value as DateRangeFilter)}
-            className="w-full sm:w-auto appearance-none h-10 pl-3.5 pr-9 rounded-lg bg-surface border border-border text-[13px] font-medium text-foreground cursor-pointer"
+      {/* Search Bar */}
+      <search className="relative">
+        <Search
+          className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search entries, outcomes, or obstacles…"
+          aria-label="Search journal entries"
+          className="w-full h-10 pl-10 pr-16 rounded-[8px] bg-surface border border-line focus:border-accent text-[13.5px] text-ink placeholder:text-ink-muted/70 transition-colors"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[12.5px] text-ink-muted hover:text-ink cursor-pointer"
           >
-            {DATE_RANGES.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="w-4 h-4 text-foreground-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-        </div>
+            Clear
+          </button>
+        )}
       </search>
 
-      {/* Main Editorial Two-Column Layout (Date Rail + Chronological Entries) */}
+      {/* Empty State */}
       {logs.length === 0 ? (
-        <div className="rounded-xl bg-surface border border-border p-10 sm:p-14 text-center space-y-4 shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-primary-subtle text-primary flex items-center justify-center mx-auto">
-            <Inbox className="w-6 h-6" aria-hidden="true" />
+        <div className="rounded-[10px] bg-surface border border-line p-10 sm:p-14 text-center space-y-4">
+          <div className="w-11 h-11 rounded-[10px] bg-accent-bg border border-accent-border text-accent flex items-center justify-center mx-auto">
+            <Inbox className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="space-y-1.5 max-w-sm mx-auto">
-            <h2 className="font-heading text-[18px] font-semibold text-foreground">
-              Your journal is empty
-            </h2>
-            <p className="text-[14px] text-foreground-muted leading-relaxed">
+            <h2 className="text-[16px] font-semibold text-ink">Your journal is empty</h2>
+            <p className="text-[13.5px] text-ink-secondary leading-relaxed">
               Capture a voice note or write what you accomplished today. Every saved note becomes permanent evidence you can search and turn into reports.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => navigate('/capture?mode=voice')}
-              className="px-4 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[14px] font-semibold transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[13.5px] font-semibold transition-colors cursor-pointer"
             >
               Capture first entry
             </button>
             <button
               type="button"
-              onClick={resetToSeeds}
-              className="px-4 py-2.5 rounded-lg bg-surface hover:bg-surface-elevated border border-border text-foreground text-[14px] font-medium transition-colors cursor-pointer"
+              onClick={() => {
+                resetToSeeds();
+                window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
+              }}
+              className="px-4 py-2 rounded-[8px] bg-surface hover:bg-surface-2 border border-line text-ink text-[13.5px] font-medium transition-colors cursor-pointer"
             >
               Load sample entries
             </button>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-          {/* Date Group Rail (Desktop Sidebar / Mobile Scroll Row) */}
-          <aside className="md:col-span-3">
-            <div className="flex md:flex-col gap-1 overflow-x-auto no-scrollbar pb-1 md:pb-0">
-              {GROUP_OPTIONS.map((opt) => {
-                const count = groupCounts[opt.id] || 0;
-                const active = activeGroup === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setActiveGroup(opt.id)}
-                    className={`shrink-0 flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-[14px] transition-colors cursor-pointer text-left ${
-                      active
-                        ? 'bg-primary-subtle text-primary font-semibold'
-                        : 'text-foreground-muted hover:text-foreground hover:bg-surface-elevated font-medium'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    <span className="text-[12px] tabular-nums opacity-80">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          {/* Chronological Entry Feed */}
-          <div className="md:col-span-9 space-y-6">
-            {visibleGroups.length === 0 ? (
-              <div className="rounded-xl bg-surface border border-border p-8 text-center space-y-2">
-                <p className="text-[15px] font-medium text-foreground">
+        /* Desktop 56% / 44% Split Timeline & Sticky Inspector */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Timeline (56%) */}
+          <div className="lg:col-span-7 min-w-0 space-y-6">
+            {grouped.length === 0 ? (
+              <div className="rounded-[10px] bg-surface border border-line p-8 text-center space-y-2">
+                <p className="text-[14px] font-medium text-ink">
                   No entries match your current filter.
-                </p>
-                <p className="text-[14px] text-foreground-muted">
-                  Try clearing your search or expanding the date range.
                 </p>
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setDateRange('all');
-                    setActiveGroup('all');
                   }}
-                  className="mt-2 text-[13px] font-semibold text-primary hover:underline cursor-pointer"
+                  className="text-[13px] font-semibold text-accent hover:underline cursor-pointer"
                 >
                   Reset filters
                 </button>
               </div>
             ) : (
-              visibleGroups.map(({ group, logs: groupLogs }) => (
-                <section key={group} className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="font-heading text-[15px] font-semibold text-foreground">
+              grouped.map(({ group, logs: groupLogs }) => (
+                <section key={group} className="space-y-1">
+                  <div className="flex items-center justify-between pb-2 border-b border-line">
+                    <h2 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
                       {group}
                     </h2>
-                    <span className="text-[13px] text-foreground-muted tabular-nums">
-                      {groupLogs.length} {groupLogs.length === 1 ? 'entry' : 'entries'}
+                    <span className="sekh-tabular text-[11.5px] text-ink-muted">
+                      {groupLogs.length}
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-surface border border-border divide-y divide-border shadow-sm overflow-hidden">
+                  <div className="divide-y divide-line-subtle">
                     {groupLogs.map((entry) => {
-                      const summary =
+                      const isActive = activeEntry?.id === entry.id;
+                      const title =
                         entry.accomplishments[0] ||
                         entry.rawText.split('\n')[0] ||
                         'Work log entry';
@@ -441,64 +491,52 @@ export function Home() {
                         <button
                           key={entry.id}
                           type="button"
-                          onClick={() => setSelectedEntryId(entry.id)}
-                          className="w-full text-left px-5 py-4 hover:bg-surface-subtle transition-colors flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-5 cursor-pointer group"
+                          onClick={() => handleSelectEntry(entry.id)}
+                          aria-current={isActive ? 'true' : undefined}
+                          className={`w-full text-left flex items-start gap-4 py-3.5 px-3 transition-colors duration-150 cursor-pointer border-l-[2.5px] ${
+                            isActive
+                              ? 'bg-surface border-l-accent'
+                              : 'border-l-transparent hover:bg-surface-2/40'
+                          }`}
                         >
-                          {/* Timestamp & Date Column */}
-                          <div className="sm:w-28 shrink-0 flex items-center gap-2 text-[13px] text-foreground-muted tabular-nums pt-0.5">
-                            <span
-                              className="w-2 h-2 rounded-full bg-primary/70 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>{timeText || entry.logDate}</span>
-                          </div>
+                          <span className="sekh-tabular w-16 shrink-0 text-[11.5px] text-ink-muted pt-0.5">
+                            {group === 'Today' || group === 'Yesterday'
+                              ? timeText || entry.logDate
+                              : entry.logDate.slice(5)}
+                          </span>
 
-                          {/* Entry Summary & Metadata */}
-                          <div className="flex-1 min-w-0 space-y-1.5">
-                            <p className="text-[15px] font-medium text-foreground group-hover:text-primary transition-colors leading-snug line-clamp-2">
-                              {summary}
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <p
+                              className={`text-[14px] leading-snug line-clamp-2 ${
+                                isActive ? 'font-semibold text-ink' : 'font-medium text-ink'
+                              }`}
+                            >
+                              {title}
                             </p>
-
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-foreground-muted">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-muted">
                               <span className="inline-flex items-center gap-1">
                                 {isVoice ? (
-                                  <Mic className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                                  <Mic className="w-3 h-3" aria-hidden="true" />
                                 ) : (
-                                  <FileText className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                                  <FileText className="w-3 h-3" aria-hidden="true" />
                                 )}
                                 <span>{isVoice ? 'Voice' : 'Text'}</span>
                               </span>
-
+                              <span aria-hidden="true">·</span>
                               <span>
-                                {entry.isCompiled === false ? 'Saved note' : 'Compiled standup'}
+                                {entry.isCompiled === false ? 'Raw note' : 'Compiled'}
                               </span>
-
                               {entry.accomplishments.length > 0 && (
-                                <span className="tabular-nums">
-                                  {entry.accomplishments.length}{' '}
-                                  {entry.accomplishments.length === 1
-                                    ? 'accomplishment'
-                                    : 'accomplishments'}
-                                </span>
-                              )}
-
-                              {entry.nextSteps.length > 0 && (
-                                <span className="tabular-nums">
-                                  {entry.nextSteps.length} next{' '}
-                                  {entry.nextSteps.length === 1 ? 'step' : 'steps'}
-                                </span>
-                              )}
-
-                              {group !== 'Today' && group !== 'Yesterday' && (
-                                <span className="tabular-nums">{formatEntryDate(entry.logDate)}</span>
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="sekh-tabular">
+                                    {entry.accomplishments.length}{' '}
+                                    {entry.accomplishments.length === 1 ? 'win' : 'wins'}
+                                  </span>
+                                </>
                               )}
                             </div>
                           </div>
-
-                          <ArrowRight
-                            className="hidden sm:block w-4 h-4 text-foreground-muted/60 group-hover:text-primary transition-colors shrink-0 mt-1"
-                            aria-hidden="true"
-                          />
                         </button>
                       );
                     })}
@@ -507,38 +545,66 @@ export function Home() {
               ))
             )}
           </div>
+
+          {/* Right Sticky Inspector (Desktop 44%) */}
+          <aside className="hidden lg:block lg:col-span-5 min-w-0 sticky top-6">
+            {activeEntry ? (
+              <div className="rounded-[10px] bg-surface border border-line overflow-hidden">
+                <JournalEntryDetailContent
+                  entry={activeEntry}
+                  syncStatus={syncStatus}
+                  onUpdate={updateLog}
+                  onDelete={handleDeleteEntry}
+                />
+              </div>
+            ) : (
+              <div className="rounded-[10px] border border-dashed border-line p-8 text-center text-[13px] text-ink-muted">
+                Select an entry from the timeline to inspect details.
+              </div>
+            )}
+          </aside>
         </div>
       )}
 
-      {/* Entry Detail, Inline Edit, and Confirmed Delete Modal */}
-      {selectedEntry && (
-        <JournalEntryDetailModal
-          entry={selectedEntry}
-          onClose={closeDetail}
-          onUpdate={updateLog}
-          onDelete={(id) => {
-            deleteLog(id);
-            closeDetail();
-          }}
-        />
+      {/* Mobile Entry Inspector Modal (< 1024px) */}
+      {mobileModalOpen && activeEntry && (
+        <ModalDialog
+          isOpen={true}
+          onClose={closeMobileModal}
+          title={formatEntryDate(activeEntry.logDate)}
+          description={`${formatEntryTime(activeEntry.createdAt)} · ${
+            activeEntry.source === 'voice' ? 'Voice capture' : 'Text note'
+          }`}
+          maxWidthClass="max-w-lg"
+        >
+          <JournalEntryDetailContent
+            entry={activeEntry}
+            syncStatus={syncStatus}
+            onUpdate={updateLog}
+            onDelete={handleDeleteEntry}
+            compactHeader
+          />
+        </ModalDialog>
       )}
     </div>
   );
 }
 
-interface JournalEntryDetailModalProps {
+interface JournalEntryDetailContentProps {
   entry: WorkLogDTO;
-  onClose: () => void;
+  syncStatus: string;
   onUpdate: (id: string, updates: WorkLogUpdates) => void;
   onDelete: (id: string) => void;
+  compactHeader?: boolean;
 }
 
-function JournalEntryDetailModal({
+function JournalEntryDetailContent({
   entry,
-  onClose,
+  syncStatus,
   onUpdate,
   onDelete,
-}: JournalEntryDetailModalProps) {
+  compactHeader = false,
+}: JournalEntryDetailContentProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -583,157 +649,168 @@ function JournalEntryDetailModal({
   };
 
   const sourceLabel = entry.source === 'voice' ? 'Voice capture' : 'Text note';
+  const wordCount = entry.rawText ? entry.rawText.trim().split(/\s+/).length : 0;
 
   return (
-    <ModalDialog
-      isOpen={true}
-      onClose={onClose}
-      title={formatEntryDate(entry.logDate)}
-      description={`${formatEntryTime(entry.createdAt)} · ${sourceLabel}`}
-      maxWidthClass="w-full max-w-2xl"
-    >
-      <div className="space-y-5">
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-[13px] font-medium text-foreground transition-colors cursor-pointer"
-            >
-              {copied ? (
-                <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-foreground-muted" aria-hidden="true" />
-              )}
-              <span>{copied ? 'Copied' : 'Copy Markdown'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmingDelete(false);
-                setIsEditing((prev) => !prev);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[13px] font-medium transition-colors cursor-pointer ${
-                isEditing
-                  ? 'bg-primary-subtle border-primary-border text-primary'
-                  : 'border-border bg-surface hover:bg-surface-elevated text-foreground'
-              }`}
-            >
-              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{isEditing ? 'Cancel edit' : 'Edit'}</span>
-            </button>
+    <div className={compactHeader ? 'space-y-4' : ''}>
+      {/* Desktop Inspector Header */}
+      {!compactHeader && (
+        <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-ink">
+              {formatEntryDate(entry.logDate)}
+            </p>
+            <p className="sekh-tabular text-[12px] text-ink-muted mt-0.5">
+              {formatEntryTime(entry.createdAt)} · {sourceLabel} · {wordCount} words
+            </p>
           </div>
+          <span className="text-[11.5px] text-ink-muted shrink-0">
+            {syncStatus === 'synced' ? 'Synced' : 'Local'}
+          </span>
+        </div>
+      )}
 
-          {!confirmingDelete ? (
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium text-foreground-muted hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Delete</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] text-destructive font-medium">Delete entry?</span>
-              <button
-                type="button"
-                onClick={() => setConfirmingDelete(false)}
-                autoFocus
-                className="px-3 py-1.5 rounded-lg border border-border bg-surface text-[13px] font-medium text-foreground cursor-pointer"
-              >
-                Keep
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(entry.id)}
-                className="px-3 py-1.5 rounded-lg bg-destructive text-white text-[13px] font-semibold cursor-pointer"
-              >
-                Confirm delete
-              </button>
-            </div>
-          )}
+      {/* Action Bar */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 ${
+          compactHeader ? 'pb-3 border-b border-line' : 'px-5 py-2.5 border-b border-line bg-sidebar/40'
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-line bg-surface hover:bg-surface-2 text-[12px] font-medium text-ink transition-colors cursor-pointer"
+          >
+            {copied ? (
+              <Check className="w-3 h-3 text-accent" aria-hidden="true" />
+            ) : (
+              <Copy className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+            )}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmingDelete(false);
+              setIsEditing((prev) => !prev);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer ${
+              isEditing
+                ? 'bg-accent-bg border-accent-border text-accent'
+                : 'border-line bg-surface hover:bg-surface-2 text-ink'
+            }`}
+          >
+            <Pencil className="w-3 h-3" aria-hidden="true" />
+            <span>{isEditing ? 'Cancel' : 'Edit'}</span>
+          </button>
         </div>
 
-        {/* Inline Edit Mode vs. Read Mode */}
+        {!confirmingDelete ? (
+          <button
+            type="button"
+            onClick={() => setConfirmingDelete(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-ink-muted hover:text-danger hover:bg-danger-bg transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" aria-hidden="true" />
+            <span>Delete</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(false)}
+              className="px-2.5 py-1 rounded-[6px] border border-line bg-surface text-[12px] font-medium text-ink cursor-pointer"
+            >
+              Keep
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(entry.id)}
+              className="px-2.5 py-1 rounded-[6px] bg-danger text-white text-[12px] font-semibold cursor-pointer"
+            >
+              Confirm
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className={compactHeader ? 'space-y-4' : 'p-5 space-y-5 max-h-[calc(100dvh-210px)] overflow-y-auto'}>
         {isEditing ? (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="edit-accomplishments"
-                className="block text-[13px] font-medium text-foreground"
-              >
+          <div className="space-y-3.5">
+            <div className="space-y-1">
+              <label htmlFor="edit-acc" className="block text-[12px] font-medium text-ink-secondary">
                 Accomplishments (one per line)
               </label>
               <textarea
-                id="edit-accomplishments"
+                id="edit-acc"
                 value={editAccomplishments}
                 onChange={(e) => setEditAccomplishments(e.target.value)}
                 rows={4}
-                className="w-full rounded-lg bg-background border border-border p-3 text-[14px] text-foreground focus:border-border-focus resize-y"
+                className="w-full rounded-[8px] bg-canvas border border-line p-2.5 text-[13px] text-ink focus:border-accent resize-y"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="edit-blockers"
-                className="block text-[13px] font-medium text-foreground"
-              >
+            <div className="space-y-1">
+              <label htmlFor="edit-blk" className="block text-[12px] font-medium text-ink-secondary">
                 Obstacles (one per line)
               </label>
               <textarea
-                id="edit-blockers"
+                id="edit-blk"
                 value={editBlockers}
                 onChange={(e) => setEditBlockers(e.target.value)}
                 rows={2}
-                className="w-full rounded-lg bg-background border border-border p-3 text-[14px] text-foreground focus:border-border-focus resize-y"
+                className="w-full rounded-[8px] bg-canvas border border-line p-2.5 text-[13px] text-ink focus:border-accent resize-y"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="edit-standup-text"
-                className="block text-[13px] font-medium text-foreground"
-              >
-                Standup / Entry document
+            <div className="space-y-1">
+              <label htmlFor="edit-md" className="block text-[12px] font-medium text-ink-secondary">
+                Compiled summary
               </label>
               <textarea
-                id="edit-standup-text"
+                id="edit-md"
                 value={editStatusUpdate}
                 onChange={(e) => setEditStatusUpdate(e.target.value)}
                 rows={6}
-                className="w-full rounded-lg bg-background border border-border p-3 text-[14px] text-foreground focus:border-border-focus resize-y"
+                className="w-full rounded-[8px] bg-canvas border border-line p-2.5 text-[13px] text-ink focus:border-accent resize-y"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="px-4 py-2 rounded-lg border border-border bg-surface text-[13px] font-medium text-foreground cursor-pointer"
+                className="px-3.5 py-1.5 rounded-[8px] border border-line bg-surface text-[12.5px] font-medium text-ink cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[13px] font-semibold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[12.5px] font-semibold cursor-pointer"
               >
                 Save changes
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <>
+            <div className="space-y-2">
+              <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+                {entry.isCompiled === false ? 'Saved note' : 'Compiled summary'}
+              </h3>
+              <MarkdownDocument content={entry.statusUpdate} />
+            </div>
+
             {entry.accomplishments.length > 0 && (
-              <div className="space-y-2">
-                <h2 className="font-heading text-[14px] font-semibold text-foreground flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-primary" aria-hidden="true" />
-                  <span>Accomplishments</span>
-                </h2>
-                <ul className="space-y-1.5 list-disc pl-5 text-[15px] text-foreground leading-relaxed">
+              <div className="space-y-1.5 pt-3 border-t border-line-subtle">
+                <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+                  Accomplishments
+                </h3>
+                <ul className="space-y-1 list-disc pl-4 text-[13.5px] text-ink leading-relaxed">
                   {entry.accomplishments.map((item, idx) => (
                     <li key={idx}>{item}</li>
                   ))}
@@ -742,12 +819,11 @@ function JournalEntryDetailModal({
             )}
 
             {entry.blockers.length > 0 && (
-              <div className="space-y-2 rounded-lg bg-warning-subtle border border-warning/25 p-3.5">
-                <h2 className="font-heading text-[14px] font-semibold text-warning flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                  <span>Obstacles</span>
-                </h2>
-                <ul className="space-y-1 list-disc pl-5 text-[14px] text-foreground leading-relaxed">
+              <div className="space-y-1.5 pt-3 border-t border-line-subtle">
+                <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+                  Obstacles
+                </h3>
+                <ul className="space-y-1 list-disc pl-4 text-[13.5px] text-ink-secondary leading-relaxed">
                   {entry.blockers.map((b, idx) => (
                     <li key={idx}>{b}</li>
                   ))}
@@ -756,46 +832,31 @@ function JournalEntryDetailModal({
             )}
 
             {entry.nextSteps.length > 0 && (
-              <div className="space-y-2">
-                <h2 className="font-heading text-[14px] font-semibold text-foreground">
-                  Extracted next steps
-                </h2>
-                <ul className="space-y-1.5 text-[14px] text-foreground">
+              <div className="space-y-1.5 pt-3 border-t border-line-subtle">
+                <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+                  Next steps
+                </h3>
+                <ul className="space-y-1 list-disc pl-4 text-[13.5px] text-ink leading-relaxed">
                   {entry.nextSteps.map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <ArrowRight
-                        className="w-4 h-4 text-primary shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                      <span>{step.title}</span>
-                    </li>
+                    <li key={idx}>{step.title}</li>
                   ))}
                 </ul>
               </div>
             )}
 
-            <div className="space-y-2 pt-3 border-t border-border">
-              <h2 className="font-heading text-[14px] font-semibold text-foreground">
-                {entry.isCompiled === false ? 'Captured note' : 'Formatted standup'}
-              </h2>
-              <div className="rounded-lg bg-surface-subtle border border-border p-4 text-[14px] leading-relaxed text-foreground whitespace-pre-wrap">
-                {entry.statusUpdate}
-              </div>
-            </div>
-
             {entry.rawText && entry.rawText.trim() !== entry.statusUpdate.trim() && (
-              <div className="space-y-1.5">
-                <h2 className="font-heading text-[13px] font-semibold text-foreground-muted">
-                  Original raw note
-                </h2>
-                <p className="text-[14px] text-foreground-muted leading-relaxed whitespace-pre-wrap">
+              <div className="space-y-1.5 pt-3 border-t border-line-subtle">
+                <h3 className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-ink-muted">
+                  Original transcript
+                </h3>
+                <p className="text-[13px] text-ink-secondary leading-relaxed whitespace-pre-wrap">
                   {entry.rawText}
                 </p>
               </div>
             )}
-          </div>
+          </>
         )}
       </div>
-    </ModalDialog>
+    </div>
   );
 }

@@ -9,8 +9,13 @@ import {
   LEGACY_GUEST_FIRST_SEEN_KEY,
   LEGACY_GUEST_LAST_NUDGE_KEY,
   JOURNAL_STORAGE_KEY,
-  REMINDERS_STORAGE_KEY,
 } from '../lib/guestSync';
+import {
+  buildJournalMarkdown,
+  exportAsMarkdown,
+  exportAsPdf,
+} from '../lib/exportDocument';
+import type { WorkLogDTO } from '../features/journal/types';
 
 const TICK_INTERVAL_MS = 15 * 1000; // 15 seconds
 const IDLE_CUTOFF_MS = 2 * 60 * 1000; // stop counting after 2 min of no interaction
@@ -115,34 +120,31 @@ export function GuestSignInNudge() {
     setMode('none');
   };
 
-  const handleDownloadBackup = () => {
-    let journal: unknown[] = [];
-    let reminders: unknown[] = [];
+  const readLocalJournal = (): WorkLogDTO[] => {
     try {
       const jRaw = localStorage.getItem(JOURNAL_STORAGE_KEY);
-      journal = jRaw ? JSON.parse(jRaw) : [];
+      const parsed = jRaw ? JSON.parse(jRaw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      journal = [];
+      return [];
     }
-    try {
-      const rRaw = localStorage.getItem(REMINDERS_STORAGE_KEY);
-      reminders = rRaw ? JSON.parse(rRaw) : [];
-    } catch {
-      reminders = [];
-    }
+  };
 
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      journal,
-      reminders,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sekh-guest-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadPdf = () => {
+    const journal = readLocalJournal();
+    exportAsPdf({
+      title: 'Work Journal',
+      subtitle: `${journal.length} documented ${journal.length === 1 ? 'entry' : 'entries'}`,
+      markdown: buildJournalMarkdown(journal),
+    });
+  };
+
+  const handleDownloadMarkdown = () => {
+    const journal = readLocalJournal();
+    exportAsMarkdown(
+      `sekh-work-journal-${new Date().toISOString().split('T')[0]}.md`,
+      buildJournalMarkdown(journal)
+    );
   };
 
   if (mode === 'none' || isAuthenticated || loading) {
@@ -181,14 +183,23 @@ export function GuestSignInNudge() {
         </Link>
 
         {isGate ? (
-          <button
-            type="button"
-            onClick={handleDownloadBackup}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-foreground text-[13px] font-medium transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-primary" aria-hidden="true" />
-            <span>Download local backup (.json)</span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface hover:bg-surface-elevated text-foreground text-[13px] font-medium transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-primary" aria-hidden="true" />
+              <span>Download my journal (PDF)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadMarkdown}
+              className="w-full py-1.5 text-[12.5px] text-ink-muted hover:text-ink underline transition-colors cursor-pointer"
+            >
+              Export Markdown (.md)
+            </button>
+          </div>
         ) : (
           <button
             type="button"
