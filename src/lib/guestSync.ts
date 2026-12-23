@@ -10,6 +10,7 @@ export const GUEST_LAST_NUDGE_ACTIVE_MS_KEY = 'sekh_guest_last_nudge_active_ms';
 export const LEGACY_GUEST_FIRST_SEEN_KEY = 'sekh_guest_first_seen_at';
 export const LEGACY_GUEST_LAST_NUDGE_KEY = 'sekh_guest_last_nudge_at';
 export const DATA_SYNCED_EVENT = 'sekh:data-synced';
+export const LOCAL_COUNTS_EVENT = 'sekh:counts-updated';
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

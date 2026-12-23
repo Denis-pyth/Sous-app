@@ -1,29 +1,50 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  Mic,
-  SquarePen,
-  BookOpen,
-  FileBarChart2,
-  ListTodo,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-} from 'lucide-react';
+import { Mic, SquarePen, Plus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
 import {
   DATA_SYNCED_EVENT,
   REMINDERS_STORAGE_KEY,
+  UUID_REGEX,
   dedupeReminders,
+  reminderDedupeKey,
 } from '../lib/guestSync';
 import type { Reminder } from '../types/reminder';
+import type { ReminderDTO } from '../types/contracts';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatDueLabel(date: string | null, todayStr: string): { text: string; isTodayOrPast: boolean } {
+  if (!date) return { text: '', isTodayOrPast: false };
+  if (date <= todayStr) {
+    return { text: date === todayStr ? 'Today' : `Due ${date}`, isTodayOrPast: true };
+  }
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return { text: date, isTodayOrPast: false };
+  const tomorrow = new Date();
+  tomorrow.setHours(0, 0, 0, 0);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (d.getTime() === tomorrow.getTime()) {
+    return { text: 'Tomorrow', isTodayOrPast: false };
+  }
+  return {
+    text: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    isTodayOrPast: false,
+  };
 }
 
 function loadLocalReminders(): Reminder[] {
@@ -39,9 +60,23 @@ function loadLocalReminders(): Reminder[] {
 
 export function HomeOverview() {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { logs } = useWorkJournal();
+  const { user, isAuthenticated } = useAuth();
+  const { logs, rollCompletedTaskIntoJournal } = useWorkJournal();
   const [reminders, setReminders] = useState<Reminder[]>(() => loadLocalReminders());
+  const [addingReminder, setAddingReminder] = useState(false);
+  const [newReminderTitle, setNewReminderTitle] = useState('');
+  const quickInputRef = useRef<HTMLInputElement>(null);
+
+  const persistReminders = useCallback((items: Reminder[]) => {
+    const deduped = dedupeReminders(items);
+    setReminders(deduped);
+    try {
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(deduped));
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent(DATA_SYNCED_EVENT));
+  }, []);
 
   useEffect(() => {
     const refreshReminders = () => setReminders(loadLocalReminders());
@@ -58,9 +93,43 @@ export function HomeOverview() {
     };
   }, []);
 
+  // V / N keyboard shortcuts (disabled inside inputs, textareas, dialogs, or with modifiers)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('dialog[open]')) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'v') {
+        e.preventDefault();
+        navigate('/capture?mode=voice');
+      } else if (key === 'n') {
+        e.preventDefault();
+        navigate('/capture?mode=write');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate]);
+
+  useEffect(() => {
+    if (addingReminder) {
+      quickInputRef.current?.focus();
+    }
+  }, [addingReminder]);
+
   const firstName = user?.name?.trim().split(/\s+/)[0] || null;
   const greeting = firstName ? `${getTimeGreeting()}, ${firstName}` : getTimeGreeting();
-
   const todayStr = new Date().toISOString().split('T')[0];
 
   const todayLogs = useMemo(
@@ -68,261 +137,432 @@ export function HomeOverview() {
     [logs, todayStr]
   );
 
-  const recentLogs = useMemo(() => logs.slice(0, 3), [logs]);
+  const displayedLogs = todayLogs.length > 0 ? todayLogs.slice(0, 4) : logs.slice(0, 3);
 
   const pendingReminders = useMemo(
     () => reminders.filter((r) => !r.is_completed),
     [reminders]
   );
 
+  const handleCompleteReminder = (reminder: Reminder) => {
+    const updated = reminders.map((r) =>
+      r.id === reminder.id
+        ? {
+            ...r,
+            is_completed: true,
+            completed_at: new Date().toISOString(),
+          }
+        : r
+    );
+    persistReminders(updated);
+    rollCompletedTaskIntoJournal(reminder.title);
+
+    if (isAuthenticated && UUID_REGEX.test(reminder.id)) {
+      fetch(`${API_BASE_URL}/api/reminders/${reminder.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ isCompleted: true }),
+      }).catch(() => {});
+    }
+  };
+
+  const handleQuickAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newReminderTitle.trim();
+    if (!title) return;
+
+    const key = reminderDedupeKey({ title, due_date: todayStr, is_completed: false });
+    if (reminders.some((r) => !r.is_completed && reminderDedupeKey(r) === key)) {
+      setNewReminderTitle('');
+      setAddingReminder(false);
+      return;
+    }
+
+    const tempId = `rem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const newItem: Reminder = {
+      id: tempId,
+      user_id: isAuthenticated && user?.id ? user.id : 'guest',
+      title,
+      notes: null,
+      due_date: todayStr,
+      due_time: null,
+      is_important: false,
+      is_completed: false,
+      completed_at: null,
+      source: 'manual',
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    persistReminders([newItem, ...reminders]);
+    setNewReminderTitle('');
+    setAddingReminder(false);
+
+    if (isAuthenticated) {
+      fetch(`${API_BASE_URL}/api/reminders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          title,
+          dueDate: todayStr,
+          source: 'manual',
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const dto = (await res.json()) as ReminderDTO;
+          const current = loadLocalReminders();
+          const reconciled = current.map((item) =>
+            item.id === tempId
+              ? { ...item, id: dto.id, user_id: dto.userId }
+              : item
+          );
+          persistReminders(reconciled);
+        })
+        .catch(() => {});
+    }
+  };
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-8">
-      {/* Primary Opening Stage: Greeting + Equal Voice & Write Capture Actions */}
-      <section className="rounded-xl bg-surface border border-border p-6 sm:p-8 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-8">
-          <div className="space-y-4 max-w-xl">
-            <p className="text-[14px] font-medium text-foreground-muted">{greeting}</p>
+    <div className="max-w-[960px] mx-auto px-4 sm:px-8 py-8 lg:py-12 space-y-8">
+      {/* Open Canvas Header */}
+      <header className="flex items-center justify-between gap-8">
+        <div className="space-y-3 min-w-0">
+          <p className="text-[13px] font-medium text-ink-muted">{greeting}</p>
 
-            <div className="space-y-2.5">
-              <h1 className="font-heading text-[30px] sm:text-[38px] font-bold tracking-[-0.03em] leading-[1.12] text-foreground">
-                Capture your work, make it count.
-              </h1>
-              <p className="text-[15px] leading-relaxed text-foreground-muted max-w-[52ch]">
-                Your work. Documented. Record or write today&apos;s progress so nothing you build disappears.
-              </p>
-            </div>
+          <h1 className="text-[28px] sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.18] text-ink">
+            Capture your work, make it count.
+          </h1>
 
-            {/* Dual Equal-Prominence Capture Actions */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => navigate('/capture?mode=voice')}
-                className="inline-flex items-center justify-center gap-2.5 min-h-[48px] px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[14px] font-semibold transition-colors duration-150 cursor-pointer"
-              >
+          <p className="text-[15px] leading-relaxed max-w-[60ch]">
+            <strong className="font-semibold text-ink">Your work. Documented.</strong>{' '}
+            <span className="text-ink-secondary">
+              Record or write today&apos;s progress so nothing you build disappears.
+            </span>
+          </p>
+        </div>
+
+        {/* Flat matte journal-page mark (no outer box, no gradients) */}
+        <svg
+          width="140"
+          height="116"
+          viewBox="0 0 140 116"
+          fill="none"
+          aria-hidden="true"
+          className="hidden md:block shrink-0"
+        >
+          <path
+            d="M24 62C18 35 41 13 72 15C101 17 125 36 121 63C117 89 92 103 65 101C40 99 29 85 24 62Z"
+            className="fill-accent-bg"
+          />
+          <g transform="rotate(-7 70 58)">
+            <rect
+              x="40"
+              y="18"
+              width="60"
+              height="76"
+              rx="10"
+              className="fill-surface stroke-line-focus"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="51"
+              y="32"
+              width="24"
+              height="5"
+              rx="2.5"
+              className="fill-accent"
+            />
+            <rect
+              x="51"
+              y="45"
+              width="38"
+              height="4"
+              rx="2"
+              className="fill-line"
+            />
+            <rect
+              x="51"
+              y="55"
+              width="32"
+              height="4"
+              rx="2"
+              className="fill-line"
+            />
+            <rect
+              x="51"
+              y="65"
+              width="26"
+              height="4"
+              rx="2"
+              className="fill-line"
+            />
+            <rect
+              x="51"
+              y="75"
+              width="18"
+              height="4"
+              rx="2"
+              className="fill-line"
+            />
+          </g>
+          <circle cx="98" cy="80" r="15" className="fill-accent" />
+          <path
+            d="M91.5 80.5L96 85L104.5 76"
+            className="stroke-cta-fg"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </header>
+
+      {/* Unified 50/50 Split Capture Bar */}
+      <section aria-label="Capture work">
+        <div className="bg-surface border border-line-focus rounded-[12px] overflow-hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-line shadow-sm">
+          <button
+            type="button"
+            onClick={() => navigate('/capture?mode=voice')}
+            className="group flex items-center justify-between gap-4 px-5 py-4.5 text-left hover:bg-surface-2/40 transition-colors duration-150 cursor-pointer"
+          >
+            <span className="flex items-center gap-3.5 min-w-0">
+              <span className="w-10 h-10 rounded-[10px] bg-accent-bg border border-accent-border text-accent flex items-center justify-center shrink-0">
                 <Mic className="w-[18px] h-[18px]" aria-hidden="true" />
-                <span>Record with Voice</span>
-              </button>
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14.5px] font-semibold text-ink leading-snug">
+                  Record with Voice
+                </span>
+                <span className="block text-[12.5px] text-ink-muted leading-snug mt-0.5">
+                  Up to 2 min · Auto-transcribed
+                </span>
+              </span>
+            </span>
+            <kbd className="sekh-kbd hidden sm:inline-flex shrink-0">V</kbd>
+          </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/capture?mode=write')}
-                className="inline-flex items-center justify-center gap-2.5 min-h-[48px] px-5 py-2.5 rounded-lg bg-surface hover:bg-surface-elevated text-foreground border border-border hover:border-border-hover text-[14px] font-semibold transition-colors duration-150 cursor-pointer"
-              >
-                <SquarePen className="w-[18px] h-[18px] text-primary" aria-hidden="true" />
-                <span>Write Note</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Calm Geometric Editorial Illustration (Desktop) */}
-          <div className="hidden md:flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg width="176" height="148" viewBox="0 0 176 148" fill="none">
-              <path
-                d="M28 118C18 90 36 42 82 32C122 23 158 50 156 88C154 122 118 138 78 136C50 134 34 134 28 118Z"
-                className="fill-primary-subtle"
-              />
-              <g transform="rotate(-7 88 74)">
-                <rect
-                  x="48"
-                  y="24"
-                  width="76"
-                  height="96"
-                  rx="10"
-                  className="fill-surface stroke-border"
-                  strokeWidth="1.5"
-                />
-                <rect x="62" y="42" width="34" height="5" rx="2.5" className="fill-primary/70" />
-                <rect x="62" y="56" width="48" height="4" rx="2" className="fill-border" />
-                <rect x="62" y="67" width="42" height="4" rx="2" className="fill-border" />
-                <rect x="62" y="78" width="46" height="4" rx="2" className="fill-border" />
-                <rect x="62" y="89" width="28" height="4" rx="2" className="fill-border" />
-              </g>
-              <circle cx="122" cy="96" r="16" className="fill-primary" />
-              <path
-                d="M115.5 96.5L120 101L129 91.5"
-                className="stroke-primary-foreground"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/capture?mode=write')}
+            className="group flex items-center justify-between gap-4 px-5 py-4.5 text-left hover:bg-surface-2/40 transition-colors duration-150 cursor-pointer"
+          >
+            <span className="flex items-center gap-3.5 min-w-0">
+              <span className="w-10 h-10 rounded-[10px] bg-accent-bg border border-accent-border text-accent flex items-center justify-center shrink-0">
+                <SquarePen className="w-[18px] h-[18px]" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14.5px] font-semibold text-ink leading-snug">
+                  Write Note
+                </span>
+                <span className="block text-[12.5px] text-ink-muted leading-snug mt-0.5">
+                  Jot down notes or daily wins
+                </span>
+              </span>
+            </span>
+            <kbd className="sekh-kbd hidden sm:inline-flex shrink-0">N</kbd>
+          </button>
         </div>
       </section>
 
-      {/* Quick Access Navigation Cards */}
-      <section aria-label="Quick access">
-        <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-1 lg:grid-cols-3 gap-3.5">
-          <Link
-            to="/journal"
-            className="group rounded-xl bg-surface border border-border hover:border-border-hover p-4.5 flex items-start justify-between gap-3 transition-colors duration-150 shadow-sm"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
-                <BookOpen className="w-[18px] h-[18px]" aria-hidden="true" />
+      {/* Open 2-Column Activity Grid (60% / 40%, strictly top-aligned) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 border-t border-line items-start">
+        {/* Left: Today's Work Log (60%) */}
+        <div className="lg:col-span-7 flex flex-col">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-line-subtle">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[13.5px] font-semibold text-ink">
+                {todayLogs.length > 0 ? "Today's work log" : 'Recent work log'}
+              </h2>
+              <span className="sekh-tabular text-[12px] text-ink-muted">
+                {todayLogs.length > 0 ? todayLogs.length : displayedLogs.length}
               </span>
-              <div className="min-w-0">
-                <h2 className="font-heading text-[15px] font-semibold text-foreground">Journal</h2>
-                <p className="text-[13px] text-foreground-muted mt-0.5 tabular-nums">
-                  {logs.length === 0
-                    ? 'Your work history lives here'
-                    : `${logs.length} ${logs.length === 1 ? 'entry' : 'entries'} preserved`}
-                </p>
-              </div>
             </div>
-            <ArrowRight
-              className="w-4 h-4 text-foreground-muted group-hover:text-primary transition-colors shrink-0 mt-1"
-              aria-hidden="true"
-            />
-          </Link>
-
-          <Link
-            to="/reports"
-            className="group rounded-xl bg-surface border border-border hover:border-border-hover p-4.5 flex items-start justify-between gap-3 transition-colors duration-150 shadow-sm"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
-                <FileBarChart2 className="w-[18px] h-[18px]" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="font-heading text-[15px] font-semibold text-foreground">Reports</h2>
-                <p className="text-[13px] text-foreground-muted mt-0.5">
-                  Reviews, dossiers &amp; summaries
-                </p>
-              </div>
-            </div>
-            <ArrowRight
-              className="w-4 h-4 text-foreground-muted group-hover:text-primary transition-colors shrink-0 mt-1"
-              aria-hidden="true"
-            />
-          </Link>
-
-          <Link
-            to="/reminders"
-            className="group rounded-xl bg-surface border border-border hover:border-border-hover p-4.5 flex items-start justify-between gap-3 transition-colors duration-150 shadow-sm"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
-                <ListTodo className="w-[18px] h-[18px]" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="font-heading text-[15px] font-semibold text-foreground">
-                  Reminders
-                </h2>
-                <p className="text-[13px] text-foreground-muted mt-0.5 tabular-nums">
-                  {pendingReminders.length === 0
-                    ? 'No pending next steps'
-                    : `${pendingReminders.length} pending ${
-                        pendingReminders.length === 1 ? 'task' : 'tasks'
-                      }`}
-                </p>
-              </div>
-            </div>
-            <ArrowRight
-              className="w-4 h-4 text-foreground-muted group-hover:text-primary transition-colors shrink-0 mt-1"
-              aria-hidden="true"
-            />
-          </Link>
-        </div>
-      </section>
-
-      {/* Compact Daily Overview: Today's Activity + Pending Next Steps */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Recent / Today's Journal Activity */}
-        <div className="rounded-xl bg-surface border border-border p-5 shadow-sm flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-heading text-[16px] font-semibold text-foreground">
-              {todayLogs.length > 0 ? "Today's saved activity" : 'Recent journal activity'}
-            </h2>
             <Link
               to="/journal"
-              className="text-[13px] font-medium text-primary hover:underline"
+              className="text-[12.5px] font-medium text-accent hover:underline"
             >
-              View all
+              Open journal →
             </Link>
           </div>
 
-          {recentLogs.length === 0 ? (
-            <div className="py-5 text-[14px] text-foreground-muted leading-relaxed">
+          {displayedLogs.length === 0 ? (
+            <div className="py-8 text-[14px] text-ink-muted leading-relaxed">
               Nothing logged yet today. Record a quick voice note or jot down what you worked on to start your record.
             </div>
           ) : (
-            <ul className="divide-y divide-border">
-              {(todayLogs.length > 0 ? todayLogs.slice(0, 3) : recentLogs).map((entry) => {
-                const headline =
+            <ul className="divide-y divide-line-subtle">
+              {displayedLogs.map((entry) => {
+                const title =
                   entry.accomplishments[0] ||
                   entry.rawText.split('\n')[0] ||
                   'Work log entry';
-                const timeText = new Date(entry.createdAt).toLocaleTimeString([], {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                });
+                const summary =
+                  entry.rawText && entry.rawText.trim() !== title.trim()
+                    ? entry.rawText.trim()
+                    : entry.accomplishments.slice(1).join(' · ');
+                const timeText = formatShortTime(entry.createdAt);
 
                 return (
-                  <li key={entry.id} className="py-3 first:pt-0 last:pb-0">
+                  <li key={entry.id}>
                     <Link
                       to={`/journal?entry=${encodeURIComponent(entry.id)}`}
-                      className="block group"
+                      className="group flex items-start gap-4 py-3.5 hover:bg-surface-2/30 -mx-2 px-2 rounded-[8px] transition-colors duration-150"
                     >
-                      <p className="text-[14px] font-medium text-foreground group-hover:text-primary transition-colors line-clamp-1">
-                        {headline}
-                      </p>
-                      <p className="text-[13px] text-foreground-muted mt-0.5 flex items-center gap-2 tabular-nums">
-                        <span>{entry.logDate === todayStr ? 'Today' : entry.logDate}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{timeText}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{entry.source === 'voice' ? 'Voice' : 'Text'}</span>
-                      </p>
+                      <span className="sekh-tabular w-16 shrink-0 text-[11.5px] text-ink-muted pt-0.5">
+                        {entry.logDate === todayStr ? timeText || 'Today' : entry.logDate.slice(5)}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-[14px] font-semibold text-ink group-hover:text-accent transition-colors leading-snug line-clamp-1">
+                          {title}
+                        </p>
+                        {summary && (
+                          <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-2">
+                            {summary}
+                          </p>
+                        )}
+                        <p className="text-[11.5px] text-ink-muted">
+                          {entry.source === 'voice' ? 'Voice' : 'Text'}
+                          {entry.isCompiled === false ? ' · Saved note' : ' · Compiled standup'}
+                        </p>
+                      </div>
                     </Link>
                   </li>
                 );
               })}
             </ul>
           )}
+
+          {/* Compact Bottom Strip */}
+          <div className="mt-2 pt-3.5 border-t border-line-subtle flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+            <span className="text-ink-muted">
+              {todayLogs.length > 0 ? (
+                <>
+                  <span className="sekh-tabular text-ink font-medium">{todayLogs.length}</span>{' '}
+                  {todayLogs.length === 1 ? 'entry' : 'entries'} logged today · ready for standup
+                </>
+              ) : (
+                'Ready to capture your first update today'
+              )}
+            </span>
+            <Link
+              to="/capture?mode=write"
+              className="font-medium text-accent hover:underline"
+            >
+              Compile update →
+            </Link>
+          </div>
         </div>
 
-        {/* Pending Reminders */}
-        <div className="rounded-xl bg-surface border border-border p-5 shadow-sm flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-heading text-[16px] font-semibold text-foreground">
-              Pending reminders
-            </h2>
+        {/* Right: Pending Reminders (40%) */}
+        <div className="lg:col-span-5 flex flex-col">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-line-subtle">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[13.5px] font-semibold text-ink">Pending reminders</h2>
+              <span className="sekh-tabular text-[12px] text-ink-muted">
+                {pendingReminders.length}
+              </span>
+            </div>
             <Link
               to="/reminders"
-              className="text-[13px] font-medium text-primary hover:underline"
+              className="text-[12.5px] font-medium text-accent hover:underline"
             >
-              Manage
+              Manage →
             </Link>
           </div>
 
           {pendingReminders.length === 0 ? (
-            <div className="py-5 text-[14px] text-foreground-muted leading-relaxed">
-              You have no pending follow-ups. Next steps extracted from your captures appear here automatically.
-            </div>
+            <p className="py-5 text-[13.5px] text-ink-muted leading-relaxed">
+              No pending follow-ups. Next steps extracted from captures appear here automatically.
+            </p>
           ) : (
-            <ul className="divide-y divide-border">
-              {pendingReminders.slice(0, 4).map((item) => (
-                <li key={item.id} className="py-3 first:pt-0 last:pb-0 flex items-start gap-2.5">
-                  <CheckCircle2
-                    className="w-4 h-4 text-foreground-muted/60 shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-medium text-foreground line-clamp-1">
-                      {item.title}
-                    </p>
-                    {item.due_date && (
-                      <p className="text-[13px] text-foreground-muted mt-0.5 flex items-center gap-1 tabular-nums">
-                        <Clock className="w-3 h-3" aria-hidden="true" />
-                        <span>{item.due_date}</span>
+            <ul className="divide-y divide-line-subtle">
+              {pendingReminders.slice(0, 5).map((item) => {
+                const due = formatDueLabel(item.due_date, todayStr);
+                const sourceLabel =
+                  item.source === 'work_capture' ? 'From capture' : 'Manual';
+
+                return (
+                  <li key={item.id} className="flex items-start gap-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteReminder(item)}
+                      aria-label={`Mark "${item.title}" as complete`}
+                      className="mt-0.5 w-[18px] h-[18px] rounded-full border-[1.5px] border-check-ring hover:border-accent hover:bg-accent-bg shrink-0 transition-colors duration-150 cursor-pointer"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13.5px] font-medium text-ink leading-snug line-clamp-2">
+                        {item.title}
                       </p>
-                    )}
-                  </div>
-                </li>
-              ))}
+                      <p className="text-[11.5px] text-ink-muted mt-1 flex flex-wrap items-center gap-x-1.5">
+                        {due.text && (
+                          <span
+                            className={`sekh-tabular ${
+                              due.isTodayOrPast ? 'text-accent font-medium' : 'text-ink-muted'
+                            }`}
+                          >
+                            {due.text}
+                          </span>
+                        )}
+                        {due.text && <span aria-hidden="true">·</span>}
+                        <span>{sourceLabel}</span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
+
+          {/* Dashed Quick-Add Row */}
+          <div className="mt-2.5">
+            {addingReminder ? (
+              <form
+                onSubmit={handleQuickAddSubmit}
+                className="flex items-center gap-2 px-3 py-2 rounded-[8px] border border-accent bg-surface"
+              >
+                <label htmlFor="home-quick-reminder" className="sr-only">
+                  Add a reminder or next step
+                </label>
+                <input
+                  ref={quickInputRef}
+                  id="home-quick-reminder"
+                  type="text"
+                  value={newReminderTitle}
+                  onChange={(e) => setNewReminderTitle(e.target.value)}
+                  onBlur={() => {
+                    if (!newReminderTitle.trim()) setAddingReminder(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setNewReminderTitle('');
+                      setAddingReminder(false);
+                    }
+                  }}
+                  placeholder="Add a reminder or next step…"
+                  className="flex-1 min-w-0 bg-transparent text-[13.5px] text-ink placeholder:text-ink-muted outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!newReminderTitle.trim()}
+                  className="px-2.5 py-1 rounded-[6px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[12px] font-semibold disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  Add
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingReminder(true)}
+                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-[8px] border border-dashed border-line hover:border-line-focus text-[13px] text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Add a reminder or next step…</span>
+              </button>
+            )}
+          </div>
         </div>
       </section>
     </div>

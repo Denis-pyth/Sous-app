@@ -6,20 +6,30 @@
     <script>
       try {
         var saved = localStorage.getItem('sekh_color_scheme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
         if (saved === 'light' || saved === 'dark') {
-          var meta = document.querySelector('meta[name="color-scheme"]');
           if (meta) meta.content = saved;
+          document.documentElement.classList.toggle('dark', saved === 'dark');
+          document.documentElement.dataset.theme = saved;
+        } else {
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', prefersDark);
+          document.documentElement.dataset.theme = prefersDark ? 'dark' : 'light';
         }
       } catch (e) {}
     </script>
-    <link rel="icon" type="image/png" href="/sekh-logo.png" />
-    <link rel="apple-touch-icon" href="/sekh-logo.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/sekh-favicon.svg" />
+    <link rel="apple-touch-icon" href="/sekh-apple-touch-icon-180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="SEKH — Your work. Documented. Capture daily progress by voice or text, preserve your work journal, and generate evidence-backed career reports." />
+    <meta
+      name="description"
+      content="SEKH — Your work. Documented. Capture daily progress by voice or text, preserve your work journal, and generate evidence-backed career reports."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <title>SEKH — Your work. Documented.</title>

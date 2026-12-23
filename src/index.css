@@ -1,63 +1,119 @@
 @import "tailwindcss";
 
 /*
- * SEKH Design System — Warm Paper Light + Deep Pine Charcoal Dark
- * Color scheme follows <meta name="color-scheme"> per Modern Web Guidance.
+ * SEKH v2.1 Design System — Warm Ivory Light + Matte Charcoal Dark
+ * Brand Core: Forest (#14583D), Sage (#76C893), Mint (#EAF2EC),
+ *             Charcoal (#202522), Deep (#102D23), Ivory (#FAFAF7).
+ * Guardrail: Never render --sekh-sage (#76C893) as text or icon fill on light surfaces.
  */
 :root {
   color-scheme: light dark;
 
-  /* Light theme defaults (also fallback if light-dark() is unavailable) */
-  --sekh-bg: #F8F8F5;
-  --sekh-surface: #FFFFFF;
-  --sekh-surface-elevated: #F2F3EE;
-  --sekh-surface-subtle: #EEEEE9;
-  --sekh-fg: #1E2420;
-  --sekh-fg-muted: #5C655F;
-  --sekh-primary: #14583D;
-  --sekh-primary-hover: #0F4630;
-  --sekh-primary-fg: #FFFFFF;
-  --sekh-primary-subtle: #EAF2EC;
-  --sekh-primary-border: #C7DFCE;
-  --sekh-border: #E5E8E2;
-  --sekh-border-hover: #CFD5CC;
-  --sekh-border-focus: #14583D;
-  --sekh-destructive: #B92E2E;
-  --sekh-destructive-subtle: #FCEFEF;
-  --sekh-success: #166A48;
-  --sekh-success-subtle: #E8F4ED;
-  --sekh-warning: #9A5808;
-  --sekh-warning-subtle: #FDF5E6;
+  /* Core Brand Constants */
+  --sekh-forest: #14583D;
+  --sekh-sage: #76C893;
+  --sekh-mint: #EAF2EC;
+  --sekh-charcoal: #202522;
+  --sekh-deep: #102D23;
+  --sekh-ivory: #FAFAF7;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Spacing & Layout Metrics */
+  --sidebar-width: 236px;
+  --content-max-home: 960px;
+  --content-max-workspace: 1044px;
+  --content-max-list: 920px;
+  --mobile-nav-height: 64px;
+
+  /* Border Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* Motion */
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+
+  /* Light Mode Semantic Surfaces (Default) */
+  --bg-canvas: #FAFAF7;
+  --bg-sidebar: #F3F4F0;
+  --bg-surface: #FFFFFF;
+  --bg-surface-2: #EAECE7;
+  --bg-auth-panel: #F3F4F0;
+  --bg-auth-form: #FAFAF7;
+
+  /* Light Mode Borders */
+  --border-subtle: #ECEEE9;
+  --border: #E3E6E1;
+  --border-focus: #D5DAD4;
+
+  /* Light Mode Ink (All >= 4.5:1 AA on every light surface) */
+  --ink-primary: #202522;
+  --ink-secondary: #555E58;
+  --ink-muted: #5F6963;
+
+  /* Light Mode Brand Accent & States (Forest Green leads light mode) */
+  --accent: #14583D;
+  --accent-hover: #0F4730;
+  --accent-bg: #EAF2EC;
+  --accent-border: #CFE0D5;
+  --accent-cta-bg: #14583D;
+  --accent-cta-fg: #FAFAF7;
+  --ui-check-border: #6D7872;
+  --danger: #B42318;
+  --danger-bg: #FCEFEF;
+  --warning: #9A5808;
+  --warning-bg: #FDF5E6;
+
+  /* Restrained shadows */
   --sekh-shadow-sm: 0 1px 2px rgba(20, 32, 24, 0.04);
   --sekh-shadow-md: 0 4px 14px rgba(20, 32, 24, 0.06);
-  --sekh-shadow-lg: 0 12px 32px rgba(20, 32, 24, 0.12);
+  --sekh-shadow-lg: 0 16px 40px rgba(20, 32, 24, 0.14);
 }
 
+/* Dark Mode — Neutral Matte Charcoal + Surgical Sage Green */
+.dark,
+[data-theme='dark'],
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
   color-scheme: dark;
-  --sekh-bg: #151917;
-  --sekh-surface: #1E2421;
-  --sekh-surface-elevated: #252D29;
-  --sekh-surface-subtle: #1A201D;
-  --sekh-fg: #F2F4F0;
-  --sekh-fg-muted: #9CA69F;
-  --sekh-primary: #6CC48E;
-  --sekh-primary-hover: #82D1A0;
-  --sekh-primary-fg: #0E1F15;
-  --sekh-primary-subtle: #1B3025;
-  --sekh-primary-border: #2B4B3A;
-  --sekh-border: #2D3631;
-  --sekh-border-hover: #3D4942;
-  --sekh-border-focus: #6CC48E;
-  --sekh-destructive: #F07575;
-  --sekh-destructive-subtle: #351D1E;
-  --sekh-success: #6CC48E;
-  --sekh-success-subtle: #1B3025;
-  --sekh-warning: #EAB052;
-  --sekh-warning-subtle: #322818;
-  --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
-  --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.32);
-  --sekh-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.45);
+
+  --bg-canvas: #111312;
+  --bg-sidebar: #0B0D0C;
+  --bg-surface: #161918;
+  --bg-surface-2: #1C201E;
+  --bg-auth-panel: #0F1211;
+  --bg-auth-form: #090B0A;
+
+  --border-subtle: #1A1E1C;
+  --border: #222624;
+  --border-focus: #2E3431;
+
+  --ink-primary: #FAFAF7;
+  --ink-secondary: #9BA39E;
+  --ink-muted: #828C86;
+
+  --accent: #76C893;
+  --accent-hover: #88D1A1;
+  --accent-bg: #14251E;
+  --accent-border: #224034;
+  --accent-cta-bg: #76C893;
+  --accent-cta-fg: #102D23;
+  --ui-check-border: #5E6862;
+  --danger: #E58A8A;
+  --danger-bg: #2A191A;
+  --warning: #EAB052;
+  --warning-bg: #292114;
+
+  --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --sekh-shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.55);
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
@@ -65,62 +121,101 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --sekh-bg: #151917;
-    --sekh-surface: #1E2421;
-    --sekh-surface-elevated: #252D29;
-    --sekh-surface-subtle: #1A201D;
-    --sekh-fg: #F2F4F0;
-    --sekh-fg-muted: #9CA69F;
-    --sekh-primary: #6CC48E;
-    --sekh-primary-hover: #82D1A0;
-    --sekh-primary-fg: #0E1F15;
-    --sekh-primary-subtle: #1B3025;
-    --sekh-primary-border: #2B4B3A;
-    --sekh-border: #2D3631;
-    --sekh-border-hover: #3D4942;
-    --sekh-border-focus: #6CC48E;
-    --sekh-destructive: #F07575;
-    --sekh-destructive-subtle: #351D1E;
-    --sekh-success: #6CC48E;
-    --sekh-success-subtle: #1B3025;
-    --sekh-warning: #EAB052;
-    --sekh-warning-subtle: #322818;
-    --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
-    --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.32);
-    --sekh-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.45);
+  :root:not(.dark):not([data-theme='light']):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --bg-canvas: #111312;
+    --bg-sidebar: #0B0D0C;
+    --bg-surface: #161918;
+    --bg-surface-2: #1C201E;
+    --bg-auth-panel: #0F1211;
+    --bg-auth-form: #090B0A;
+
+    --border-subtle: #1A1E1C;
+    --border: #222624;
+    --border-focus: #2E3431;
+
+    --ink-primary: #FAFAF7;
+    --ink-secondary: #9BA39E;
+    --ink-muted: #828C86;
+
+    --accent: #76C893;
+    --accent-hover: #88D1A1;
+    --accent-bg: #14251E;
+    --accent-border: #224034;
+    --accent-cta-bg: #76C893;
+    --accent-cta-fg: #102D23;
+    --ui-check-border: #5E6862;
+    --danger: #E58A8A;
+    --danger-bg: #2A191A;
+    --warning: #EAB052;
+    --warning-bg: #292114;
+
+    --sekh-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --sekh-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
+    --sekh-shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.55);
   }
 }
 
 @theme inline {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-heading: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-sans);
+  --font-mono: var(--font-mono);
 
-  --color-background: var(--sekh-bg);
-  --color-surface: var(--sekh-surface);
-  --color-surface-elevated: var(--sekh-surface-elevated);
-  --color-surface-subtle: var(--sekh-surface-subtle);
-  --color-foreground: var(--sekh-fg);
-  --color-foreground-muted: var(--sekh-fg-muted);
-  --color-primary: var(--sekh-primary);
-  --color-primary-hover: var(--sekh-primary-hover);
-  --color-primary-foreground: var(--sekh-primary-fg);
-  --color-primary-subtle: var(--sekh-primary-subtle);
-  --color-primary-border: var(--sekh-primary-border);
-  --color-border: var(--sekh-border);
-  --color-border-hover: var(--sekh-border-hover);
-  --color-border-focus: var(--sekh-border-focus);
-  --color-destructive: var(--sekh-destructive);
-  --color-destructive-muted: var(--sekh-destructive-subtle);
-  --color-success: var(--sekh-success);
-  --color-success-subtle: var(--sekh-success-subtle);
-  --color-warning: var(--sekh-warning);
-  --color-warning-subtle: var(--sekh-warning-subtle);
+  /* SEKH v2.1 Brand Constants */
+  --color-sekh-forest: #14583D;
+  --color-sekh-sage: #76C893;
+  --color-sekh-mint: #EAF2EC;
+  --color-sekh-charcoal: #202522;
+  --color-sekh-deep: #102D23;
+  --color-sekh-ivory: #FAFAF7;
+
+  /* SEKH v2.1 Canonical Tokens */
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-surface);
+  --color-surface-2: var(--bg-surface-2);
+  --color-auth-panel: var(--bg-auth-panel);
+  --color-auth-form: var(--bg-auth-form);
+  --color-line: var(--border);
+  --color-line-subtle: var(--border-subtle);
+  --color-line-focus: var(--border-focus);
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-bg: var(--accent-bg);
+  --color-accent-border: var(--accent-border);
+  --color-cta-bg: var(--accent-cta-bg);
+  --color-cta-fg: var(--accent-cta-fg);
+  --color-check-ring: var(--ui-check-border);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+
+  /* Legacy semantic aliases mapped to v2.1 tokens */
+  --color-background: var(--bg-canvas);
+  --color-surface-elevated: var(--bg-surface-2);
+  --color-surface-subtle: var(--bg-sidebar);
+  --color-foreground: var(--ink-primary);
+  --color-foreground-muted: var(--ink-muted);
+  --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-foreground: var(--accent-cta-fg);
+  --color-primary-subtle: var(--accent-bg);
+  --color-primary-border: var(--accent-border);
+  --color-border: var(--border);
+  --color-border-hover: var(--border-focus);
+  --color-border-focus: var(--accent);
+  --color-destructive: var(--danger);
+  --color-destructive-muted: var(--danger-bg);
+  --color-success: var(--accent);
+  --color-success-subtle: var(--accent-bg);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-bg);
 
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
 
   --shadow-sm: var(--sekh-shadow-sm);
   --shadow-md: var(--sekh-shadow-md);
@@ -131,8 +226,8 @@
 html,
 body,
 #root {
-  background-color: var(--sekh-bg);
-  color: var(--sekh-fg);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
   font-family: var(--font-sans);
   min-height: 100%;
   -webkit-font-smoothing: antialiased;
@@ -143,10 +238,15 @@ h1,
 h2,
 h3,
 .font-heading {
-  font-family: var(--font-heading);
+  font-family: var(--font-sans);
 }
 
 .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sekh-tabular {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -157,10 +257,22 @@ h3,
   display: none;
 }
 
-/* Consistent accessible focus outlines */
+/* Consistent accessible focus ring */
 :focus-visible {
-  outline: 2px solid var(--sekh-border-focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Keycap hint */
+.sekh-kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
 }
 
 /* Native <dialog> modal rules inside @layer components so Tailwind max-w-* utilities win */
@@ -169,10 +281,10 @@ h3,
     margin: auto;
     padding: 0;
     width: calc(100dvw - 2rem);
-    border: 1px solid var(--sekh-border);
-    border-radius: 14px;
-    background-color: var(--sekh-surface);
-    color: var(--sekh-fg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-surface);
+    color: var(--ink-primary);
     box-shadow: var(--sekh-shadow-lg);
     max-width: calc(100dvw - 2rem);
     max-height: calc(100dvh - 2rem);
@@ -189,9 +301,59 @@ h3,
   }
 
   dialog.sekh-dialog::backdrop {
-    background-color: rgba(15, 22, 18, 0.54);
+    background-color: rgba(9, 11, 10, 0.62);
     overflow: hidden;
     overscroll-behavior: contain;
+  }
+
+  /* Viewport-aware Reporting Window popover (Anchor Positioning + progressive enhancement) */
+  [popover].sekh-range-popover {
+    background-color: var(--bg-surface);
+    color: var(--ink-primary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0;
+    box-shadow: var(--sekh-shadow-lg);
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media (min-width: 640px) {
+    @supports (position-area: block-end) {
+      [popover].sekh-range-popover {
+        inset: auto;
+        margin: 0.5rem 0 0 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+      }
+    }
+
+    @supports not (position-area: block-end) {
+      [popover].sekh-range-popover {
+        margin: auto;
+      }
+    }
+  }
+
+  @media (max-width: 639px) {
+    [popover].sekh-range-popover {
+      position: fixed;
+      inset: auto 0 0 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 88dvh;
+      margin: 0;
+      border-radius: 16px 16px 0 0;
+      border-left: 0;
+      border-right: 0;
+      border-bottom: 0;
+    }
+
+    [popover].sekh-range-popover::backdrop {
+      background-color: rgba(15, 18, 17, 0.45);
+    }
   }
 }
 
@@ -208,9 +370,9 @@ h3,
 .skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    var(--sekh-surface) 0%,
-    var(--sekh-surface-elevated) 40%,
-    var(--sekh-surface) 80%
+    var(--bg-surface) 0%,
+    var(--bg-surface-2) 40%,
+    var(--bg-surface) 80%
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
@@ -220,7 +382,7 @@ h3,
 @keyframes voice-bar {
   0%,
   100% {
-    transform: scaleY(0.32);
+    transform: scaleY(0.28);
   }
   50% {
     transform: scaleY(1);

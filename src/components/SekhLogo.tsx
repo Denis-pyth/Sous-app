@@ -5,9 +5,9 @@ interface SekhLogoProps {
 }
 
 const SIZE_MAP = {
-  sm: { img: 'w-6 h-6', px: 24, text: 'text-[17px]' },
-  md: { img: 'w-7 h-7', px: 28, text: 'text-[19px]' },
-  lg: { img: 'w-9 h-9', px: 36, text: 'text-[22px]' },
+  sm: { img: 'w-[22px] h-[22px]', px: 22, text: 'text-[15px]' },
+  md: { img: 'w-6 h-6', px: 24, text: 'text-[16px]' },
+  lg: { img: 'w-7 h-7', px: 28, text: 'text-[18px]' },
 };
 
 export function SekhLogo({ size = 'md', showWordmark = true, className = '' }: SekhLogoProps) {
@@ -16,17 +16,17 @@ export function SekhLogo({ size = 'md', showWordmark = true, className = '' }: S
   return (
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <img
-        src="/sekh-logo.png"
+        src="/sekh-app-icon-dark.svg"
         alt={showWordmark ? '' : 'SEKH'}
         aria-hidden={showWordmark ? 'true' : undefined}
         width={px}
         height={px}
         decoding="async"
-        className={`shrink-0 object-contain ${img}`}
+        className={`shrink-0 object-contain rounded-[6px] ${img}`}
       />
       {showWordmark && (
         <span
-          className={`font-heading font-bold tracking-[-0.03em] text-foreground leading-none ${text}`}
+          className={`font-semibold tracking-[0.02em] text-ink leading-none ${text}`}
         >
           SEKH
         </span>

@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { DATA_SYNCED_EVENT, JOURNAL_STORAGE_KEY, UUID_REGEX } from '../../lib/guestSync';
+import {
+  DATA_SYNCED_EVENT,
+  LOCAL_COUNTS_EVENT,
+  JOURNAL_STORAGE_KEY,
+  UUID_REGEX,
+} from '../../lib/guestSync';
 import type { WorkLogDTO, GroupedWorkLogs, JournalDateGroup } from './types';
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
@@ -79,10 +84,11 @@ export function useWorkJournal() {
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
 
-  // Persist to localStorage whenever logs change
+  // Persist to localStorage whenever logs change and refresh sidebar counts
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+      window.dispatchEvent(new CustomEvent(LOCAL_COUNTS_EVENT));
     } catch (err) {
       console.error('Failed to save work logs to localStorage:', err);
     }

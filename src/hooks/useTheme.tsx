@@ -30,7 +30,7 @@ function readStoredPreference(): ThemePreference {
   return 'system';
 }
 
-function syncMetaColorScheme(pref: ThemePreference) {
+function syncThemeToDom(pref: ThemePreference, resolved: ResolvedTheme) {
   if (typeof document === 'undefined') return;
   let meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (!meta) {
@@ -39,6 +39,8 @@ function syncMetaColorScheme(pref: ThemePreference) {
     document.head.appendChild(meta);
   }
   meta.content = pref === 'system' ? 'light dark' : pref;
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
+  document.documentElement.dataset.theme = resolved;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -47,10 +49,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const resolvedTheme: ResolvedTheme = preference === 'system' ? systemTheme : preference;
 
-  // Keep <meta name="color-scheme"> synchronized
   useEffect(() => {
-    syncMetaColorScheme(preference);
-  }, [preference]);
+    syncThemeToDom(preference, resolvedTheme);
+  }, [preference, resolvedTheme]);
 
   // Listen to OS color-scheme changes (never erase stored preference per Modern Web Guidance)
   useEffect(() => {
@@ -74,19 +75,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  const setPreference = useCallback((next: ThemePreference) => {
-    setPreferenceState(next);
-    syncMetaColorScheme(next);
-    try {
-      if (next === 'system') {
-        localStorage.removeItem(STORAGE_KEY);
-      } else {
-        localStorage.setItem(STORAGE_KEY, next);
+  const setPreference = useCallback(
+    (next: ThemePreference) => {
+      const nextResolved: ResolvedTheme = next === 'system' ? getSystemTheme() : next;
+      setPreferenceState(next);
+      syncThemeToDom(next, nextResolved);
+      try {
+        if (next === 'system') {
+          localStorage.removeItem(STORAGE_KEY);
+        } else {
+          localStorage.setItem(STORAGE_KEY, next);
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
+    },
+    []
+  );
 
   // Two-state sidebar toggle: flip opposite of currently rendered theme, reverting to system if it matches OS
   const toggleTheme = useCallback(() => {
