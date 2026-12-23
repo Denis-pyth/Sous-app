@@ -241,6 +241,7 @@ export function Capture() {
         hasRestoredDraft={hasRestoredDraft}
         onDismissRestored={dismissRestoredNotice}
         error={captureMutation.error?.message}
+        errorRequiresAuth={Boolean(captureMutation.error?.requiresAuth)}
       />
 
       {/* Generated Standup & Extracted Next Steps */}

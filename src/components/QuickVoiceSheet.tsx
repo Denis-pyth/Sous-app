@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Mic, Square, Loader2, CheckCircle2, AlertCircle, ArrowRight, RotateCcw } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useVoiceDictation } from '../features/capture/hooks/useVoiceDictation';
@@ -29,12 +29,16 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
     elapsedSeconds,
     maxSeconds,
     voiceError,
+    voiceRequiresAuth,
     toggleRecording,
     clearVoiceError,
   } = useVoiceDictation(handleTranscript);
 
   const formattedTimer = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
     elapsedSeconds % 60
+  ).padStart(2, '0')}`;
+  const formattedMax = `${String(Math.floor(maxSeconds / 60)).padStart(2, '0')}:${String(
+    maxSeconds % 60
   ).padStart(2, '0')}`;
   const progressPct = Math.min(100, Math.round((elapsedSeconds / maxSeconds) * 100));
 
@@ -91,7 +95,7 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
       isOpen={isOpen}
       onClose={handleClose}
       title="Quick voice note"
-      description="Record up to 60 seconds from anywhere. Save directly to your Journal or open in Capture."
+      description="Record up to 2 minutes from anywhere. Save directly to your Journal or open in Capture."
       maxWidthClass="w-full max-w-lg"
     >
       <div className="space-y-5">
@@ -143,6 +147,9 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
 
               <p className="font-heading text-[22px] font-semibold tabular-nums text-foreground mt-3">
                 {formattedTimer}
+                <span className="text-[13px] font-medium text-foreground-muted ml-1.5">
+                  / {formattedMax}
+                </span>
               </p>
 
               <p className="text-[13px] text-foreground-muted mt-1">
@@ -172,17 +179,27 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span className="break-words">{voiceError}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                clearVoiceError();
-                toggleRecording();
-              }}
-              className="inline-flex items-center gap-1 font-medium underline shrink-0 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Retry
-            </button>
+            {voiceRequiresAuth ? (
+              <Link
+                to="/auth"
+                onClick={handleClose}
+                className="font-semibold underline shrink-0 whitespace-nowrap"
+              >
+                Sign in free →
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  clearVoiceError();
+                  toggleRecording();
+                }}
+                className="inline-flex items-center gap-1 font-medium underline shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            )}
           </div>
         )}
 

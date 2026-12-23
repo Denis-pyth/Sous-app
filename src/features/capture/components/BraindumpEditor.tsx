@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Loader2,
@@ -35,6 +36,7 @@ interface BraindumpEditorProps {
   hasRestoredDraft: boolean;
   onDismissRestored: () => void;
   error?: string | null;
+  errorRequiresAuth?: boolean;
 }
 
 const FORMAT_PRESETS: { id: StandupFormat; label: string }[] = [
@@ -68,6 +70,7 @@ export function BraindumpEditor({
   hasRestoredDraft,
   onDismissRestored,
   error,
+  errorRequiresAuth = false,
 }: BraindumpEditorProps) {
   const voiceTabRef = useRef<HTMLButtonElement>(null);
   const writeTabRef = useRef<HTMLButtonElement>(null);
@@ -89,6 +92,7 @@ export function BraindumpEditor({
     elapsedSeconds,
     maxSeconds,
     voiceError,
+    voiceRequiresAuth,
     canPause,
     toggleRecording,
     togglePause,
@@ -97,6 +101,9 @@ export function BraindumpEditor({
 
   const formattedTimer = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
     elapsedSeconds % 60
+  ).padStart(2, '0')}`;
+  const formattedMax = `${String(Math.floor(maxSeconds / 60)).padStart(2, '0')}:${String(
+    maxSeconds % 60
   ).padStart(2, '0')}`;
   const recordingProgressPct = Math.min(100, Math.round((elapsedSeconds / maxSeconds) * 100));
 
@@ -284,7 +291,7 @@ export function BraindumpEditor({
                 <p className="font-heading text-[28px] font-bold tabular-nums text-foreground mt-4 leading-none">
                   {formattedTimer}
                   <span className="text-[14px] font-medium text-foreground-muted ml-1.5">
-                    / 01:00
+                    / {formattedMax}
                   </span>
                 </p>
 
@@ -461,17 +468,26 @@ export function BraindumpEditor({
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span className="min-w-0 break-words">{error || voiceError}</span>
           </div>
-          {voiceError && (
-            <button
-              type="button"
-              onClick={() => {
-                clearVoiceError();
-                toggleRecording();
-              }}
-              className="font-semibold underline shrink-0 cursor-pointer"
+          {errorRequiresAuth || voiceRequiresAuth ? (
+            <Link
+              to="/auth"
+              className="font-semibold underline shrink-0 whitespace-nowrap"
             >
-              Retry
-            </button>
+              Sign in free →
+            </Link>
+          ) : (
+            voiceError && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearVoiceError();
+                  toggleRecording();
+                }}
+                className="font-semibold underline shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            )
           )}
         </div>
       )}

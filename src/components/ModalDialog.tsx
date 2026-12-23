@@ -8,6 +8,7 @@ interface ModalDialogProps {
   description?: string;
   maxWidthClass?: string;
   lightDismiss?: boolean;
+  preventClose?: boolean;
   children: ReactNode;
 }
 
@@ -23,6 +24,7 @@ export function ModalDialog({
   description,
   maxWidthClass = 'w-full max-w-md',
   lightDismiss = true,
+  preventClose = false,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -44,15 +46,23 @@ export function ModalDialog({
     if (!dialog) return;
 
     const handleClose = () => {
+      if (preventClose) return;
       dialog.returnValue = '';
       onClose();
     };
 
+    const handleCancel = (e: Event) => {
+      if (preventClose) {
+        e.preventDefault();
+      }
+    };
+
     dialog.addEventListener('close', handleClose);
+    dialog.addEventListener('cancel', handleCancel);
 
     // Progressive light-dismiss fallback for browsers without closedBy
     let cleanupBackdrop: (() => void) | undefined;
-    if (lightDismiss && !('closedBy' in HTMLDialogElement.prototype)) {
+    if (lightDismiss && !preventClose && !('closedBy' in HTMLDialogElement.prototype)) {
       let pressedOutside = false;
       const isOutside = (e: PointerEvent) => {
         const rect = dialog.getBoundingClientRect();
@@ -82,9 +92,10 @@ export function ModalDialog({
 
     return () => {
       dialog.removeEventListener('close', handleClose);
+      dialog.removeEventListener('cancel', handleCancel);
       cleanupBackdrop?.();
     };
-  }, [onClose, lightDismiss]);
+  }, [onClose, lightDismiss, preventClose]);
 
   if (!isOpen) return null;
 
@@ -93,7 +104,7 @@ export function ModalDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       className={`sekh-dialog ${maxWidthClass}`}
-      {...(lightDismiss ? ({ closedby: 'any' } as Record<string, string>) : {})}
+      {...(lightDismiss && !preventClose ? ({ closedby: 'any' } as Record<string, string>) : {})}
     >
       <div className="flex flex-col max-h-[calc(100dvh-2rem)]">
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border">
@@ -110,14 +121,16 @@ export function ModalDialog({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="p-1.5 -mr-1 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!preventClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="p-1.5 -mr-1 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-elevated transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="overflow-y-auto p-5">{children}</div>

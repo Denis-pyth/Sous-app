@@ -8,12 +8,24 @@ export interface CaptureMutationInput {
   format?: StandupFormat;
 }
 
+export class CaptureError extends Error {
+  status?: number;
+  requiresAuth?: boolean;
+
+  constructor(message: string, options?: { status?: number; requiresAuth?: boolean }) {
+    super(message);
+    this.name = 'CaptureError';
+    this.status = options?.status;
+    this.requiresAuth = options?.requiresAuth;
+  }
+}
+
 export function useCaptureMutation() {
-  return useMutation<CaptureResponse, Error, CaptureMutationInput>({
+  return useMutation<CaptureResponse, CaptureError, CaptureMutationInput>({
     mutationFn: async ({ rawText, format = 'concise_slack' }: CaptureMutationInput) => {
       const trimmed = rawText.trim();
       if (!trimmed) {
-        throw new Error('Please enter your work notes before processing.');
+        throw new CaptureError('Please enter your work notes before processing.');
       }
 
       const payload: CaptureRequest = {
@@ -30,16 +42,20 @@ export function useCaptureMutation() {
         credentials: 'include',
         body: JSON.stringify(payload),
       }).catch(() => {
-        throw new Error(
+        throw new CaptureError(
           'SEKH is momentarily reconnecting. Your draft is safely saved locally — please try again in a few seconds.'
         );
       });
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        throw new Error(
+        throw new CaptureError(
           errData.error ||
-            'Could not compile your update right now. Your draft is safely saved locally — please try again shortly.'
+            'Could not compile your update right now. Your draft is safely saved locally — please try again shortly.',
+          {
+            status: response.status,
+            requiresAuth: Boolean(response.status === 429 && errData.requiresAuth),
+          }
         );
       }
 

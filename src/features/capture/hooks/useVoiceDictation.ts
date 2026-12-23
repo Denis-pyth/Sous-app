@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-export const MAX_VOICE_SECONDS = 60;
+export const MAX_VOICE_SECONDS = 120;
 
 export type VoiceState = 'idle' | 'recording' | 'paused' | 'transcribing';
 
@@ -36,6 +36,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceRequiresAuth, setVoiceRequiresAuth] = useState(false);
   const [canPause, setCanPause] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -146,6 +147,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
 
   const startRecording = useCallback(async () => {
     setVoiceError(null);
+    setVoiceRequiresAuth(false);
 
     if (!hasMediaRecorder) {
       startBrowserSpeechFallback();
@@ -195,6 +197,9 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
 
           const data = await response.json().catch(() => ({}));
           if (!response.ok) {
+            if (response.status === 429 && data.requiresAuth) {
+              setVoiceRequiresAuth(true);
+            }
             throw new Error(data.error || `Transcription failed (${response.status})`);
           }
 
@@ -287,6 +292,7 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     elapsedSeconds,
     maxSeconds: MAX_VOICE_SECONDS,
     voiceError,
+    voiceRequiresAuth,
     canPause,
     startRecording,
     stopRecording,
@@ -294,6 +300,9 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
     resumeRecording,
     toggleRecording,
     togglePause,
-    clearVoiceError: () => setVoiceError(null),
+    clearVoiceError: () => {
+      setVoiceError(null);
+      setVoiceRequiresAuth(false);
+    },
   };
 }

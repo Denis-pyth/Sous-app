@@ -163,6 +163,10 @@ export function Reports() {
   const [editedMarkdown, setEditedMarkdown] = useState('');
   const [isEditingMarkdown, setIsEditingMarkdown] = useState(false);
   const [usedLocalFallback, setUsedLocalFallback] = useState(false);
+  const [rateLimitNotice, setRateLimitNotice] = useState<{
+    message: string;
+    requiresAuth: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const activeFormat = REPORT_FORMATS.find((f) => f.id === format) || REPORT_FORMATS[0];
@@ -186,6 +190,7 @@ export function Reports() {
   const handleGenerate = async () => {
     setIsGenerating(true);
     setUsedLocalFallback(false);
+    setRateLimitNotice(null);
     setIsEditingMarkdown(false);
 
     try {
@@ -207,10 +212,21 @@ export function Reports() {
         return;
       }
 
+      if (response && response.status === 429) {
+        const errData = await response.json().catch(() => ({}));
+        setRateLimitNotice({
+          message:
+            errData.error ||
+            "You've reached the free guest limit for today. Sign in free to unlock higher limits and cloud sync.",
+          requiresAuth: Boolean(errData.requiresAuth),
+        });
+      } else {
+        setUsedLocalFallback(true);
+      }
+
       const local = buildGroundedLocalReport(filteredLogs, timeframe, activeFormat.label);
       setReport(local);
       setEditedMarkdown(local.fullMarkdown);
-      setUsedLocalFallback(true);
     } finally {
       setIsGenerating(false);
     }
@@ -429,6 +445,22 @@ export function Reports() {
               </button>
             </div>
           </div>
+
+          {rateLimitNotice && (
+            <div className="px-6 py-3 bg-destructive-muted border-b border-destructive/25 flex flex-wrap items-center justify-between gap-3 text-[13px] text-destructive">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {rateLimitNotice.message} Showing an offline summary compiled from your local entries below.
+                </span>
+              </div>
+              {rateLimitNotice.requiresAuth && (
+                <Link to="/auth" className="font-semibold underline shrink-0 whitespace-nowrap">
+                  Sign in free →
+                </Link>
+              )}
+            </div>
+          )}
 
           {usedLocalFallback && (
             <div className="px-6 py-3 bg-surface-subtle border-b border-border flex items-center gap-2 text-[13px] text-foreground-muted">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SekhLogo } from './SekhLogo';
 import { QuickVoiceSheet } from './QuickVoiceSheet';
+import { GuestSignInNudge } from './GuestSignInNudge';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 
@@ -275,6 +276,9 @@ export function Layout() {
         isOpen={showQuickVoice}
         onClose={() => setShowQuickVoice(false)}
       />
+
+      {/* Guest 30-min Nudge & 3-hour Sign-In Gate */}
+      <GuestSignInNudge />
     </div>
   );
 }
