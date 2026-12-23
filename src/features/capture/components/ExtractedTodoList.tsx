@@ -1,6 +1,6 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Calendar } from 'lucide-react';
+import { Plus, Calendar, Check, ArrowRight } from 'lucide-react';
 import type { TodoItem } from '../types';
 
 interface ExtractedTodoListProps {
@@ -29,6 +29,26 @@ export function ExtractedTodoList({
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
     () => new Set(todos.map((_, i) => i))
   );
+  const [savedIndices, setSavedIndices] = useState<Set<number>>(() => new Set());
+  const lastSubmittedIndicesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    setSelectedIndices(new Set(todos.map((_, i) => i)));
+    setSavedIndices(new Set());
+    lastSubmittedIndicesRef.current = [];
+  }, [todos]);
+
+  useEffect(() => {
+    if (isDone && lastSubmittedIndicesRef.current.length > 0) {
+      setSavedIndices((prev) => {
+        const next = new Set(prev);
+        for (const idx of lastSubmittedIndicesRef.current) {
+          next.add(idx);
+        }
+        return next;
+      });
+    }
+  }, [isDone]);
 
   const toggleIndex = (index: number) => {
     setSelectedIndices((prev) => {
@@ -57,6 +77,29 @@ export function ExtractedTodoList({
     [todos, selectedIndices]
   );
 
+  const unsavedSelectedEntries = useMemo(
+    () =>
+      todos
+        .map((todo, idx) => ({ todo, idx }))
+        .filter(({ idx }) => selectedIndices.has(idx) && !savedIndices.has(idx)),
+    [todos, selectedIndices, savedIndices]
+  );
+
+  const handleSaveReminders = () => {
+    if (unsavedSelectedEntries.length === 0 || isAdding) return;
+    lastSubmittedIndicesRef.current = unsavedSelectedEntries.map((entry) => entry.idx);
+    onAddSelectedToReminders(unsavedSelectedEntries.map((entry) => entry.todo));
+  };
+
+  const allSelectedSaved =
+    (selectedIndices.size > 0 &&
+      unsavedSelectedEntries.length === 0 &&
+      savedIndices.size > 0) ||
+    (isDone && unsavedSelectedEntries.length === 0 && selectedIndices.size > 0);
+
+  const hasSavedAny = savedIndices.size > 0 || isDone;
+  const savedCount = savedIndices.size || selectedIndices.size;
+
   if (todos.length === 0) return null;
 
   return (
@@ -79,6 +122,7 @@ export function ExtractedTodoList({
       <div className="divide-y divide-line-subtle">
         {todos.map((todo, idx) => {
           const isSelected = selectedIndices.has(idx);
+          const isSaved = savedIndices.has(idx);
           const checkboxId = `extracted-todo-${idx}`;
           return (
             <label
@@ -94,13 +138,21 @@ export function ExtractedTodoList({
                 className="mt-0.5 w-4 h-4 rounded accent-[var(--accent)] cursor-pointer shrink-0"
               />
               <div className="flex-1 min-w-0">
-                <span
-                  className={`block text-[13.5px] leading-snug ${
-                    isSelected ? 'text-ink font-medium' : 'text-ink-muted'
-                  }`}
-                >
-                  {todo.title}
-                </span>
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className={`block text-[13.5px] leading-snug ${
+                      isSelected ? 'text-ink font-medium' : 'text-ink-muted'
+                    }`}
+                  >
+                    {todo.title}
+                  </span>
+                  {isSaved && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-accent shrink-0 mt-0.5">
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                      <span>Saved</span>
+                    </span>
+                  )}
+                </div>
                 {todo.due_date && (
                   <span className="sekh-tabular inline-block mt-0.5 text-[11.5px] text-ink-muted">
                     Due {todo.due_date}
@@ -115,13 +167,27 @@ export function ExtractedTodoList({
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <button
           type="button"
-          onClick={() => onAddSelectedToReminders(selectedTodos)}
-          disabled={selectedIndices.size === 0 || isAdding || isDone}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-surface border border-line hover:border-line-focus text-ink text-[12.5px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          onClick={handleSaveReminders}
+          disabled={selectedIndices.size === 0 || isAdding || allSelectedSaved}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border text-[12.5px] font-semibold transition-colors ${
+            allSelectedSaved
+              ? 'bg-accent-bg border-accent-border text-accent cursor-default'
+              : 'bg-surface border-line hover:border-line-focus text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
+          }`}
         >
-          <Plus className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+          {allSelectedSaved ? (
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : (
+            <Plus className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+          )}
           <span>
-            {isDone ? 'Saved to Reminders' : isAdding ? 'Saving…' : 'Save to Reminders'}
+            {allSelectedSaved
+              ? 'Pushed to Reminders'
+              : isAdding
+              ? 'Saving…'
+              : savedIndices.size > 0 && unsavedSelectedEntries.length > 0
+              ? `Push ${unsavedSelectedEntries.length} more to Reminders`
+              : 'Save to Reminders'}
           </span>
         </button>
 
@@ -130,12 +196,20 @@ export function ExtractedTodoList({
             type="button"
             onClick={() => onPushSelectedToCalendar(selectedTodos)}
             disabled={selectedIndices.size === 0 || isPushingCalendar || isCalendarDone}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-surface border border-line hover:border-line-focus text-ink-secondary hover:text-ink text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border text-[12.5px] font-medium transition-colors ${
+              isCalendarDone
+                ? 'bg-accent-bg border-accent-border text-accent cursor-default'
+                : 'bg-surface border-line hover:border-line-focus text-ink-secondary hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
+            }`}
           >
-            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+            {isCalendarDone ? (
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
             <span>
               {isCalendarDone
-                ? 'Added'
+                ? 'Pushed to Calendar'
                 : isPushingCalendar
                 ? 'Syncing…'
                 : 'Calendar'}
@@ -143,6 +217,27 @@ export function ExtractedTodoList({
           </button>
         )}
       </div>
+
+      {hasSavedAny && !error && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[8px] bg-accent-bg border border-accent-border text-[12.5px] text-accent"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              Saved {savedCount} {savedCount === 1 ? 'item' : 'items'} to Reminders.
+            </span>
+          </span>
+          <Link
+            to="/reminders"
+            className="inline-flex items-center gap-1 font-semibold hover:underline shrink-0"
+          >
+            <span>View Reminders</span>
+            <ArrowRight className="w-3 h-3" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
 
       {(error || calendarError) && (
         <div

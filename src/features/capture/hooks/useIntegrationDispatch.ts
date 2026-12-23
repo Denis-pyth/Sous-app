@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../../hooks/useAuth';
 import {
+  LOCAL_COUNTS_EVENT,
   REMINDERS_STORAGE_KEY,
   dedupeReminders,
   reminderDedupeKey,
@@ -191,6 +192,7 @@ export function useIntegrationDispatch() {
 
       const nextLocal = dedupeReminders([...newReminders, ...existing]);
       localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextLocal));
+      window.dispatchEvent(new CustomEvent(LOCAL_COUNTS_EVENT));
 
       // Background sync only genuinely new todos to PostgreSQL when authenticated
       if (isAuthenticated && freshTodos.length > 0) {
@@ -229,7 +231,6 @@ export function useIntegrationDispatch() {
       }
 
       setRemindersStatus({ loading: false, done: true, error: null });
-      setTimeout(() => setRemindersStatus((s) => ({ ...s, done: false })), 3000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to add reminders';
       setRemindersStatus({ loading: false, done: false, error: msg });

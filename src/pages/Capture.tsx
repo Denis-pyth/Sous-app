@@ -382,6 +382,7 @@ export function Capture() {
 
               {result.todos.length > 0 && (
                 <ExtractedTodoList
+                  key={lastLoggedId ?? 'extracted-todos'}
                   todos={result.todos}
                   onAddSelectedToReminders={(selected: TodoItem[]) => addTodosToReminders(selected)}
                   onPushSelectedToCalendar={(selected: TodoItem[]) => pushTodosToCalendar(selected)}
