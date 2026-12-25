@@ -8,19 +8,12 @@ import {
   Mail,
   ArrowRight,
   Loader2,
-  AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
 import { SekhLogo } from '../components/SekhLogo';
+import { InlineNotice } from '../components/InlineNotice';
 import { useAuth } from '../hooks/useAuth';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-
-interface ProvidersAvailability {
-  google: boolean;
-  github: boolean;
-  emailMagicLink: boolean;
-}
+import { toFriendlyError } from '../lib/friendlyError';
 
 const FEATURES = [
   { icon: Mic, label: 'Capture daily work by voice or text in seconds' },
@@ -54,8 +47,6 @@ export function Auth() {
     return code ? formatAuthCallbackError(code) : null;
   });
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [providers, setProviders] = useState<ProvidersAvailability | null>(null);
-  const [loadingProviders, setLoadingProviders] = useState(true);
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -63,30 +54,6 @@ export function Auth() {
       navigate('/', { replace: true });
     }
   }, [user, navigate]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${API_BASE_URL}/api/auth-meta/providers`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data) setProviders(data);
-      })
-      .catch(() => {
-        // Backend offline — fallback notice rendered cleanly
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingProviders(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const showGoogle = providers?.google ?? false;
-  const showGithub = providers?.github ?? false;
-  const showEmail = providers?.emailMagicLink ?? false;
-  const hasOAuth = showGoogle || showGithub;
-  const hasAnyProvider = hasOAuth || showEmail;
 
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const showEmailError = emailTouched && email.trim().length > 0 && !isEmailValid;
@@ -100,9 +67,10 @@ export function Auth() {
     } catch (err) {
       setOauthLoading(null);
       setAuthError(
-        err instanceof Error
-          ? err.message
-          : `Could not start ${provider === 'google' ? 'Google' : 'GitHub'} sign-in.`
+        toFriendlyError(
+          err,
+          `Couldn't start ${provider === 'google' ? 'Google' : 'GitHub'} sign-in right now. Please try again.`
+        )
       );
     }
   };
@@ -236,165 +204,136 @@ export function Auth() {
           {/* Status & Error Live Region */}
           <div aria-live="polite" className="space-y-2 empty:hidden">
             {authError && (
-              <div className="flex items-start gap-2.5 p-3.5 rounded-[8px] bg-danger-bg border border-danger/25 text-[13px] text-danger">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{authError}</span>
-              </div>
+              <InlineNotice
+                tone="error"
+                message={authError}
+                onDismiss={() => setAuthError(null)}
+                autoDismissMs={8000}
+              />
             )}
             {authNotice && (
-              <div className="flex items-start gap-2.5 p-3.5 rounded-[8px] bg-accent-bg border border-accent-border text-[13px] text-accent">
+              <div className="flex items-start gap-2.5 p-3 rounded-[8px] bg-accent-bg border border-accent-border text-[13px] text-accent">
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{authNotice}</span>
               </div>
             )}
           </div>
 
-          {loadingProviders ? (
-            <div className="flex items-center justify-center py-8 text-[13px] text-ink-muted gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              <span>Loading sign-in options…</span>
+          {/* Instant-Render Sign-In Options (zero loading spinner) */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => handleOAuth('google')}
+              disabled={oauthLoading !== null || submitting}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[14px] font-semibold flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer"
+            >
+              {oauthLoading === 'google' ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M21.8 12.23c0-.66-.06-1.3-.17-1.91H12v3.62h5.5a4.7 4.7 0 01-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.36z"
+                  />
+                  <path
+                    fill="currentColor"
+                    d="M12 22c2.76 0 5.07-.91 6.76-2.47l-3.3-2.56c-.91.61-2.08.97-3.46.97-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10.22 10.22 0 0012 22z"
+                  />
+                  <path
+                    fill="currentColor"
+                    d="M6.28 13.73a6.13 6.13 0 010-3.46V7.63H2.87a10.22 10.22 0 000 8.74l3.41-2.64z"
+                  />
+                  <path
+                    fill="currentColor"
+                    d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2a10.22 10.22 0 00-9.13 5.63l3.41 2.64C7.09 7.86 9.34 6.06 12 6.06z"
+                  />
+                </svg>
+              )}
+              <span>Continue with Google</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOAuth('github')}
+              disabled={oauthLoading !== null || submitting}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink text-[14px] font-medium flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer"
+            >
+              {oauthLoading === 'github' ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+              )}
+              <span>Continue with GitHub</span>
+            </button>
+          </div>
+
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-1 border-t border-line" />
+            <span className="px-3 text-[12px] text-ink-muted">or continue with email</span>
+            <div className="flex-1 border-t border-line" />
+          </div>
+
+          <form onSubmit={handleEmailSubmit} method="POST" noValidate className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="auth-email" className="block text-[13px] font-medium text-ink">
+                Work or personal email
+              </label>
+              <input
+                ref={emailRef}
+                id="auth-email"
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="done"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (authError) setAuthError(null);
+                }}
+                onBlur={() => setEmailTouched(true)}
+                aria-invalid={showEmailError ? 'true' : 'false'}
+                aria-describedby={showEmailError ? 'auth-email-error' : 'auth-email-hint'}
+                placeholder="you@company.com"
+                className={`w-full min-h-[44px] px-3.5 py-2 rounded-[8px] bg-surface border text-[14px] text-ink placeholder:text-ink-muted/70 transition-colors ${
+                  showEmailError
+                    ? 'border-danger/60'
+                    : 'border-line focus:border-accent'
+                }`}
+              />
+              {showEmailError ? (
+                <p id="auth-email-error" className="text-[12.5px] text-ink-secondary">
+                  Please enter a valid email address (for example, you@company.com).
+                </p>
+              ) : (
+                <p id="auth-email-hint" className="text-[12.5px] text-ink-muted">
+                  We&apos;ll send a one-time sign-in link — no password to remember.
+                </p>
+              )}
             </div>
-          ) : !hasAnyProvider ? (
-            <div className="rounded-[10px] border border-line bg-surface p-4 text-[13.5px] text-ink-secondary leading-relaxed">
-              Sign-in providers are not configured on this server right now. You can continue using
-              SEKH locally in Guest mode.
-            </div>
-          ) : (
-            <>
-              {hasOAuth && (
-                <div className="space-y-2.5">
-                  {showGoogle && (
-                    <button
-                      type="button"
-                      onClick={() => handleOAuth('google')}
-                      disabled={oauthLoading !== null || submitting}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[14px] font-semibold flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer"
-                    >
-                      {oauthLoading === 'google' ? (
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                          <path
-                            fill="currentColor"
-                            d="M21.8 12.23c0-.66-.06-1.3-.17-1.91H12v3.62h5.5a4.7 4.7 0 01-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.36z"
-                          />
-                          <path
-                            fill="currentColor"
-                            d="M12 22c2.76 0 5.07-.91 6.76-2.47l-3.3-2.56c-.91.61-2.08.97-3.46.97-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10.22 10.22 0 0012 22z"
-                          />
-                          <path
-                            fill="currentColor"
-                            d="M6.28 13.73a6.13 6.13 0 010-3.46V7.63H2.87a10.22 10.22 0 000 8.74l3.41-2.64z"
-                          />
-                          <path
-                            fill="currentColor"
-                            d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2a10.22 10.22 0 00-9.13 5.63l3.41 2.64C7.09 7.86 9.34 6.06 12 6.06z"
-                          />
-                        </svg>
-                      )}
-                      <span>Continue with Google</span>
-                    </button>
-                  )}
 
-                  {showGithub && (
-                    <button
-                      type="button"
-                      onClick={() => handleOAuth('github')}
-                      disabled={oauthLoading !== null || submitting}
-                      className={`w-full min-h-[44px] px-4 py-2.5 rounded-[8px] text-[14px] flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer ${
-                        showGoogle
-                          ? 'bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink font-medium'
-                          : 'bg-cta-bg hover:bg-accent-hover text-cta-fg font-semibold'
-                      }`}
-                    >
-                      {oauthLoading === 'github' ? (
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-                        </svg>
-                      )}
-                      <span>Continue with GitHub</span>
-                    </button>
-                  )}
-                </div>
+            <button
+              type="submit"
+              disabled={submitting || oauthLoading !== null}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors duration-150 disabled:opacity-50 cursor-pointer"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Sending link…</span>
+                </>
+              ) : (
+                <>
+                  <Mail className="w-4 h-4 text-accent" aria-hidden="true" />
+                  <span>Email me a sign-in link</span>
+                </>
               )}
-
-              {hasOAuth && showEmail && (
-                <div className="relative flex items-center py-0.5">
-                  <div className="flex-1 border-t border-line" />
-                  <span className="px-3 text-[12px] text-ink-muted">or continue with email</span>
-                  <div className="flex-1 border-t border-line" />
-                </div>
-              )}
-
-              {showEmail && (
-                <form onSubmit={handleEmailSubmit} method="POST" noValidate className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="auth-email" className="block text-[13px] font-medium text-ink">
-                      Work or personal email
-                    </label>
-                    <input
-                      ref={emailRef}
-                      id="auth-email"
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      enterKeyHint="done"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      onBlur={() => setEmailTouched(true)}
-                      aria-invalid={showEmailError ? 'true' : 'false'}
-                      aria-describedby={showEmailError ? 'auth-email-error' : 'auth-email-hint'}
-                      placeholder="you@company.com"
-                      className={`w-full min-h-[44px] px-3.5 py-2 rounded-[8px] bg-surface border text-[14px] text-ink placeholder:text-ink-muted/70 transition-colors ${
-                        showEmailError
-                          ? 'border-danger bg-danger-bg/50'
-                          : 'border-line focus:border-accent'
-                      }`}
-                    />
-                    {showEmailError ? (
-                      <p id="auth-email-error" className="text-[12.5px] text-danger">
-                        Enter an email address in the format you@company.com.
-                      </p>
-                    ) : (
-                      <p id="auth-email-hint" className="text-[12.5px] text-ink-muted">
-                        We&apos;ll send a one-time sign-in link — no password to remember.
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting || oauthLoading !== null}
-                    className={`w-full min-h-[44px] px-4 py-2.5 rounded-[8px] text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors duration-150 disabled:opacity-50 cursor-pointer ${
-                      hasOAuth
-                        ? 'bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink'
-                        : 'bg-cta-bg hover:bg-accent-hover text-cta-fg'
-                    }`}
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                        <span>Sending link…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mail className="w-4 h-4 text-accent" aria-hidden="true" />
-                        <span>Email me a sign-in link</span>
-                      </>
-                    )}
-                  </button>
-                </form>
-              )}
-            </>
-          )}
+            </button>
+          </form>
 
           {/* Guest Mode Escape Hatch */}
           <div className="pt-4 border-t border-line text-center space-y-3">

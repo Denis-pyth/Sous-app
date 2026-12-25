@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Download, ArrowRight, Loader2, Mail, AlertCircle } from 'lucide-react';
+import { Download, ArrowRight, Loader2, Mail } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { InlineNotice } from './InlineNotice';
 import { useAuth } from '../hooks/useAuth';
+import { toFriendlyError } from '../lib/friendlyError';
 import {
   GUEST_ACTIVE_MS_KEY,
   GUEST_LAST_NUDGE_ACTIVE_MS_KEY,
@@ -17,7 +19,6 @@ import {
 } from '../lib/exportDocument';
 import type { WorkLogDTO } from '../features/journal/types';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const WELCOME_DISMISSED_SESSION_KEY = 'sekh_welcome_dismissed';
 
 const TICK_INTERVAL_MS = 15 * 1000; // 15 seconds
@@ -29,12 +30,6 @@ const HARD_GATE_MS = 3 * 60 * 60 * 1000; // 3 hours active
 const EXCLUDED_PATHS = new Set(['/auth', '/login', '/privacy', '/terms']);
 
 type NudgeMode = 'none' | 'welcome' | 'soft' | 'gate';
-
-interface ProvidersAvailability {
-  google: boolean;
-  github: boolean;
-  emailMagicLink: boolean;
-}
 
 function readNumber(key: string): number {
   try {
@@ -85,7 +80,6 @@ export function GuestSignInNudge() {
   const isExcludedRoute = EXCLUDED_PATHS.has(location.pathname);
 
   const [mode, setMode] = useState<NudgeMode>('none');
-  const [providers, setProviders] = useState<ProvidersAvailability | null>(null);
   const [oauthLoading, setOauthLoading] = useState<'google' | 'github' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const lastInteractionRef = useRef<number>(Date.now());
@@ -108,23 +102,6 @@ export function GuestSignInNudge() {
       setMode('welcome');
     }
   }, []);
-
-  // Fetch configured sign-in providers once for guests so inline OAuth buttons work immediately
-  useEffect(() => {
-    if (loading || isAuthenticated || isExcludedRoute || providers) return;
-    let cancelled = false;
-    fetch(`${API_BASE_URL}/api/auth-meta/providers`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data) setProviders(data);
-      })
-      .catch(() => {
-        // Fallback link to /auth remains available when server is unreachable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loading, isAuthenticated, isExcludedRoute, providers]);
 
   useEffect(() => {
     clearLegacyWallClockKeys();
@@ -187,9 +164,10 @@ export function GuestSignInNudge() {
     } catch (err) {
       setOauthLoading(null);
       setAuthError(
-        err instanceof Error
-          ? err.message
-          : `Could not start ${provider === 'google' ? 'Google' : 'GitHub'} sign-in.`
+        toFriendlyError(
+          err,
+          `Couldn't start ${provider === 'google' ? 'Google' : 'GitHub'} sign-in right now. Please try again.`
+        )
       );
     }
   };
@@ -227,9 +205,6 @@ export function GuestSignInNudge() {
 
   const isGate = mode === 'gate';
   const isWelcome = mode === 'welcome';
-  const showGoogle = providers?.google ?? false;
-  const showGithub = providers?.github ?? false;
-  const hasInlineOAuth = showGoogle || showGithub;
 
   const title = isGate
     ? 'Sign in free to keep going'
@@ -255,69 +230,60 @@ export function GuestSignInNudge() {
     >
       <div className="space-y-2.5">
         {authError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 p-3 rounded-[8px] bg-danger-bg border border-danger/25 text-[12.5px] text-danger"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{authError}</span>
-          </div>
+          <InlineNotice
+            tone="error"
+            message={authError}
+            onDismiss={() => setAuthError(null)}
+            autoDismissMs={8000}
+          />
         )}
 
-        {showGoogle && (
-          <button
-            type="button"
-            onClick={() => handleOAuth('google')}
-            disabled={oauthLoading !== null}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[14px] font-semibold transition-colors disabled:opacity-60 cursor-pointer"
-          >
-            {oauthLoading === 'google' ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M21.8 12.23c0-.66-.06-1.3-.17-1.91H12v3.62h5.5a4.7 4.7 0 01-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.36z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 22c2.76 0 5.07-.91 6.76-2.47l-3.3-2.56c-.91.61-2.08.97-3.46.97-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10.22 10.22 0 0012 22z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M6.28 13.73a6.13 6.13 0 010-3.46V7.63H2.87a10.22 10.22 0 000 8.74l3.41-2.64z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2a10.22 10.22 0 00-9.13 5.63l3.41 2.64C7.09 7.86 9.34 6.06 12 6.06z"
-                />
-              </svg>
-            )}
-            <span>Continue with Google</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => handleOAuth('google')}
+          disabled={oauthLoading !== null}
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-[8px] bg-cta-bg hover:bg-accent-hover text-cta-fg text-[14px] font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+        >
+          {oauthLoading === 'google' ? (
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M21.8 12.23c0-.66-.06-1.3-.17-1.91H12v3.62h5.5a4.7 4.7 0 01-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.36z"
+              />
+              <path
+                fill="currentColor"
+                d="M12 22c2.76 0 5.07-.91 6.76-2.47l-3.3-2.56c-.91.61-2.08.97-3.46.97-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10.22 10.22 0 0012 22z"
+              />
+              <path
+                fill="currentColor"
+                d="M6.28 13.73a6.13 6.13 0 010-3.46V7.63H2.87a10.22 10.22 0 000 8.74l3.41-2.64z"
+              />
+              <path
+                fill="currentColor"
+                d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2a10.22 10.22 0 00-9.13 5.63l3.41 2.64C7.09 7.86 9.34 6.06 12 6.06z"
+              />
+            </svg>
+          )}
+          <span>Continue with Google</span>
+        </button>
 
-        {showGithub && (
-          <button
-            type="button"
-            onClick={() => handleOAuth('github')}
-            disabled={oauthLoading !== null}
-            className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-[8px] text-[14px] transition-colors disabled:opacity-60 cursor-pointer ${
-              showGoogle
-                ? 'bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink font-medium'
-                : 'bg-cta-bg hover:bg-accent-hover text-cta-fg font-semibold'
-            }`}
-          >
-            {oauthLoading === 'github' ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-              </svg>
-            )}
-            <span>Continue with GitHub</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => handleOAuth('github')}
+          disabled={oauthLoading !== null}
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-[8px] bg-surface hover:bg-surface-2 border border-line hover:border-line-focus text-ink text-[14px] font-medium transition-colors disabled:opacity-60 cursor-pointer"
+        >
+          {oauthLoading === 'github' ? (
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
+            </svg>
+          )}
+          <span>Continue with GitHub</span>
+        </button>
 
         <Link
           to="/auth"
@@ -330,24 +296,11 @@ export function GuestSignInNudge() {
               setMode('none');
             }
           }}
-          className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[8px] text-[13.5px] transition-colors ${
-            hasInlineOAuth
-              ? 'border border-line bg-surface hover:bg-surface-2 text-ink font-medium'
-              : 'bg-cta-bg hover:bg-accent-hover text-cta-fg font-semibold'
-          }`}
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[8px] border border-line bg-surface hover:bg-surface-2 text-ink text-[13.5px] font-medium transition-colors"
         >
-          {hasInlineOAuth ? (
-            <>
-              <Mail className="w-4 h-4 text-accent" aria-hidden="true" />
-              <span>Use email link instead</span>
-              <ArrowRight className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
-            </>
-          ) : (
-            <>
-              <span>Sign in free</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </>
-          )}
+          <Mail className="w-4 h-4 text-accent" aria-hidden="true" />
+          <span>Use email link instead</span>
+          <ArrowRight className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
         </Link>
 
         {isGate ? (
