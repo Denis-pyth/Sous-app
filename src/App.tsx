@@ -8,6 +8,8 @@ import { Reports } from './pages/Reports';
 import { Reminders } from './pages/Reminders';
 import { Settings } from './pages/Settings';
 import { Auth } from './pages/Auth';
+import { Privacy } from './pages/Privacy';
+import { Terms } from './pages/Terms';
 
 export default function App() {
   return (
@@ -17,6 +19,10 @@ export default function App() {
           {/* Dedicated Split-Layout Auth Route */}
           <Route path="/auth" element={<Auth />} />
           <Route path="/login" element={<Navigate to="/auth" replace />} />
+
+          {/* Public Legal Routes (Unauthenticated for OAuth Verification) */}
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
 
           {/* Main SEKH Application Shell */}
           <Route element={<Layout />}>

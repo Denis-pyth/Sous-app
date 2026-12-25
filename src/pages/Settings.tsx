@@ -814,6 +814,20 @@ export function Settings() {
           {exportNotice}
         </div>
       )}
+
+      <footer className="pt-4 border-t border-line-subtle flex flex-wrap items-center justify-between gap-3 text-[12px] text-ink-muted">
+        <div className="flex items-center gap-4">
+          <Link to="/privacy" className="hover:text-ink underline transition-colors">
+            Privacy Policy
+          </Link>
+          <Link to="/terms" className="hover:text-ink underline transition-colors">
+            Terms of Service
+          </Link>
+        </div>
+        <a href="mailto:usesekh.app@gmail.com" className="hover:text-ink transition-colors">
+          usesekh.app@gmail.com
+        </a>
+      </footer>
     </div>
   );
 }

@@ -565,6 +565,19 @@ export function HomeOverview() {
           </div>
         </div>
       </section>
+
+      {/* Public Footer (Visible Privacy & Terms links for users & OAuth verification) */}
+      <footer className="pt-6 border-t border-line-subtle flex flex-wrap items-center justify-between gap-3 text-[12px] text-ink-muted">
+        <span>SEKH · Your work. Documented.</span>
+        <nav aria-label="Legal" className="flex items-center gap-4">
+          <Link to="/privacy" className="hover:text-ink underline transition-colors">
+            Privacy Policy
+          </Link>
+          <Link to="/terms" className="hover:text-ink underline transition-colors">
+            Terms of Service
+          </Link>
+        </nav>
+      </footer>
     </div>
   );
 }

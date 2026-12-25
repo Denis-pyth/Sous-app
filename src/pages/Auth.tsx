@@ -397,7 +397,7 @@ export function Auth() {
           )}
 
           {/* Guest Mode Escape Hatch */}
-          <div className="pt-4 border-t border-line text-center">
+          <div className="pt-4 border-t border-line text-center space-y-3">
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-accent transition-colors"
@@ -405,6 +405,18 @@ export function Auth() {
               <span>Continue in Guest mode (local-first)</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
+
+            <p className="text-[11.5px] text-ink-muted leading-relaxed">
+              By continuing, you agree to our{' '}
+              <Link to="/terms" className="hover:text-ink underline">
+                Terms of Service
+              </Link>{' '}
+              and{' '}
+              <Link to="/privacy" className="hover:text-ink underline">
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </div>
         </div>
       </div>
