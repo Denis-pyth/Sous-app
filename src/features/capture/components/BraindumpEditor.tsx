@@ -5,7 +5,6 @@ import {
   Loader2,
   CheckCircle2,
   RotateCcw,
-  AlertCircle,
   Mic,
   Square,
   Pause,
@@ -13,6 +12,7 @@ import {
   BookmarkCheck,
 } from 'lucide-react';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
+import { InlineNotice } from '../../../components/InlineNotice';
 import type { StandupFormat } from '../../../types/contracts';
 
 export type CaptureMode = 'voice' | 'write';
@@ -36,6 +36,7 @@ interface BraindumpEditorProps {
   onDismissRestored: () => void;
   error?: string | null;
   errorRequiresAuth?: boolean;
+  onDismissError?: () => void;
   resetNonce?: number;
 }
 
@@ -64,6 +65,7 @@ export function BraindumpEditor({
   onDismissRestored,
   error,
   errorRequiresAuth = false,
+  onDismissError,
   resetNonce = 0,
 }: BraindumpEditorProps) {
   const handleVoiceTranscript = useCallback(
@@ -333,38 +335,38 @@ export function BraindumpEditor({
         </div>
       </div>
 
-      {/* Error Banner with 429 Sign-in CTA */}
+      {/* Calm Dismissible Error Notice */}
       {(error || voiceError) && (
-        <div
-          role="alert"
-          className="flex items-start justify-between gap-3 px-4 py-3 rounded-[8px] bg-danger-bg border border-danger/25 text-[13px] text-danger"
-        >
-          <div className="flex items-start gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span className="min-w-0 break-words">{error || voiceError}</span>
-          </div>
-          {errorRequiresAuth || voiceRequiresAuth ? (
-            <Link
-              to="/auth"
-              className="font-semibold underline shrink-0 whitespace-nowrap"
-            >
-              Sign in free →
-            </Link>
-          ) : (
-            voiceError && (
+        <InlineNotice
+          tone="error"
+          message={error || voiceError}
+          onDismiss={() => {
+            clearVoiceError();
+            onDismissError?.();
+          }}
+          autoDismissMs={errorRequiresAuth || voiceRequiresAuth ? 0 : 9000}
+          action={
+            errorRequiresAuth || voiceRequiresAuth ? (
+              <Link
+                to="/auth"
+                className="text-[12px] font-semibold text-accent hover:underline whitespace-nowrap"
+              >
+                Sign in free →
+              </Link>
+            ) : voiceError ? (
               <button
                 type="button"
                 onClick={() => {
                   clearVoiceError();
                   toggleRecording();
                 }}
-                className="font-semibold underline shrink-0 cursor-pointer"
+                className="text-[12px] font-medium text-ink hover:underline cursor-pointer"
               >
                 Retry
               </button>
-            )
-          )}
-        </div>
+            ) : undefined
+          }
+        />
       )}
 
       {/* Output Style Segmented Control */}

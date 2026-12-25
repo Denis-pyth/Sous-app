@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Copy, Check, FileText, Briefcase, ExternalLink, Pencil, Send } from 'lucide-react';
 import { MarkdownDocument } from '../../../components/MarkdownDocument';
+import { InlineNotice } from '../../../components/InlineNotice';
 
 interface StandupResultCardProps {
   statusUpdate: string;
@@ -21,6 +22,7 @@ interface StandupResultCardProps {
   jiraError?: string | null;
   jiraUrl?: string | null;
   jiraIssueKey?: string | null;
+  onDismissErrors?: () => void;
 }
 
 export function StandupResultCard({
@@ -41,6 +43,7 @@ export function StandupResultCard({
   jiraError,
   jiraUrl,
   jiraIssueKey,
+  onDismissErrors,
 }: StandupResultCardProps) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -188,34 +191,40 @@ export function StandupResultCard({
       )}
 
       {(slackError || notionError || jiraError) && (
-        <div
-          role="alert"
-          className="px-4 py-2.5 bg-danger-bg text-danger text-[12.5px] border-t border-danger/20 space-y-1"
-        >
-          {slackError && (
-            <p>
-              <strong>Slack:</strong> {slackError}{' '}
-              <Link to="/settings" className="underline font-semibold ml-1">
-                Settings →
-              </Link>
-            </p>
-          )}
-          {notionError && (
-            <p>
-              <strong>Notion:</strong> {notionError}{' '}
-              <Link to="/settings" className="underline font-semibold ml-1">
-                Settings →
-              </Link>
-            </p>
-          )}
-          {jiraError && (
-            <p>
-              <strong>Jira:</strong> {jiraError}{' '}
-              <Link to="/settings" className="underline font-semibold ml-1">
-                Settings →
-              </Link>
-            </p>
-          )}
+        <div className="p-3 border-t border-line-subtle bg-sidebar/30">
+          <InlineNotice
+            tone="error"
+            onDismiss={onDismissErrors}
+            autoDismissMs={9000}
+            message={
+              <>
+                {slackError && (
+                  <p>
+                    <strong className="font-medium text-ink">Slack:</strong> {slackError}{' '}
+                    <Link to="/settings" className="text-accent font-medium hover:underline ml-1">
+                      Settings →
+                    </Link>
+                  </p>
+                )}
+                {notionError && (
+                  <p>
+                    <strong className="font-medium text-ink">Notion:</strong> {notionError}{' '}
+                    <Link to="/settings" className="text-accent font-medium hover:underline ml-1">
+                      Settings →
+                    </Link>
+                  </p>
+                )}
+                {jiraError && (
+                  <p>
+                    <strong className="font-medium text-ink">Jira:</strong> {jiraError}{' '}
+                    <Link to="/settings" className="text-accent font-medium hover:underline ml-1">
+                      Settings →
+                    </Link>
+                  </p>
+                )}
+              </>
+            }
+          />
         </div>
       )}
     </div>

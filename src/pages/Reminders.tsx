@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, CheckCircle2, Calendar, ExternalLink } from 'lucide-react';
+import { BookOpen, CheckCircle2, ExternalLink } from 'lucide-react';
 import { FilterTabs, type ReminderFilterKey } from '../components/FilterTabs';
 import { ReminderList } from '../components/ReminderList';
 import { AddReminderBar } from '../components/AddReminderBar';
@@ -14,6 +14,8 @@ import {
   dedupeReminders,
   reminderDedupeKey,
 } from '../lib/guestSync';
+import { toFriendlyError } from '../lib/friendlyError';
+import { InlineNotice } from '../components/InlineNotice';
 import type { Reminder } from '../types/reminder';
 import type { ReminderDTO } from '../types/contracts';
 
@@ -299,18 +301,28 @@ export function Reminders() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) {
-        throw new Error(data.error || `Google Calendar push failed (${res.status})`);
+        if (res.status === 401) {
+          throw new Error('Sign in first to push reminders to Google Calendar.');
+        }
+        throw new Error(
+          toFriendlyError(
+            data.error,
+            "Couldn't add that to Google Calendar right now. Check your connection in Settings."
+          )
+        );
       }
       setCalendarFeedback({
         type: 'success',
         message: `Added "${reminder.title}" to Google Calendar.`,
         url: data.url,
       });
-      setTimeout(() => setCalendarFeedback(null), 7000);
     } catch (err) {
       setCalendarFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Could not push to Google Calendar.',
+        message: toFriendlyError(
+          err,
+          "Couldn't add that to Google Calendar right now. Please try again."
+        ),
       });
     } finally {
       setPushingCalendarId(null);
@@ -382,34 +394,32 @@ export function Reminders() {
 
       {/* Calendar Push Feedback */}
       {calendarFeedback && (
-        <div
-          role="status"
-          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-[8px] border text-[13px] ${
-            calendarFeedback.type === 'success'
-              ? 'bg-accent-bg border-accent-border text-accent'
-              : 'bg-danger-bg border-danger/25 text-danger'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{calendarFeedback.message}</span>
-          </div>
-          {calendarFeedback.type === 'success' && calendarFeedback.url ? (
-            <a
-              href={calendarFeedback.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold underline shrink-0"
-            >
-              <span>Open event</span>
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </a>
-          ) : calendarFeedback.type === 'error' ? (
-            <Link to="/settings" className="font-semibold underline shrink-0">
-              Connect in Settings →
-            </Link>
-          ) : null}
-        </div>
+        <InlineNotice
+          tone={calendarFeedback.type === 'success' ? 'success' : 'error'}
+          message={calendarFeedback.message}
+          onDismiss={() => setCalendarFeedback(null)}
+          autoDismissMs={calendarFeedback.type === 'success' ? 7000 : 8000}
+          action={
+            calendarFeedback.type === 'success' && calendarFeedback.url ? (
+              <a
+                href={calendarFeedback.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[12px] font-semibold underline whitespace-nowrap"
+              >
+                <span>Open event</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            ) : calendarFeedback.type === 'error' ? (
+              <Link
+                to="/settings"
+                className="text-[12px] font-semibold text-accent hover:underline whitespace-nowrap"
+              >
+                Settings →
+              </Link>
+            ) : undefined
+          }
+        />
       )}
 
       {/* Open Hairline-Divided Task List */}

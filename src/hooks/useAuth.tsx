@@ -12,6 +12,7 @@ import {
   clearSyncedLocalData,
   resetGuestSyncCache,
 } from '../lib/guestSync';
+import { toFriendlyError } from '../lib/friendlyError';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -51,15 +52,22 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 async function fetchCsrfToken(): Promise<string> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    throw new Error('Could not initialize secure sign-in. Please try again.');
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error(
+      "Couldn't reach sign-in right now. Try again in a moment, or continue in Guest mode."
+    );
   }
-  const data = (await res.json()) as { csrfToken?: string };
+  if (!res.ok) {
+    throw new Error('Could not start sign-in right now. Please try again in a moment.');
+  }
+  const data = (await res.json().catch(() => ({}))) as { csrfToken?: string };
   if (!data.csrfToken) {
-    throw new Error('Sign-in providers are not configured on this server yet.');
+    throw new Error('Sign-in is temporarily unavailable. Please try again shortly.');
   }
   return data.csrfToken;
 }
@@ -134,10 +142,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       document.body.appendChild(form);
       form.submit();
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : `Could not start ${provider} sign-in.`;
+      const message = toFriendlyError(
+        err,
+        `Couldn't start ${provider === 'google' ? 'Google' : 'GitHub'} sign-in right now. Please try again.`
+      );
       setError(message);
-      throw err;
+      throw new Error(message);
     }
   }, []);
 
@@ -168,14 +178,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const data = await res.json().catch(() => ({} as { url?: string; error?: string }));
       if (!res.ok) {
-        const msg =
-          data.error || 'Could not send a sign-in link right now. Please try again shortly.';
+        const msg = toFriendlyError(
+          data.error,
+          "Couldn't send a sign-in link right now. Try Google or GitHub, or try again shortly."
+        );
         setError(msg);
         return { ok: false, error: msg };
       }
 
       if (typeof data.url === 'string' && data.url.includes('error=')) {
-        const msg = 'Could not send a sign-in link to that address. Please try again.';
+        const msg = "Couldn't send a sign-in link to that email. Please double-check it and try again.";
         setError(msg);
         return { ok: false, error: msg };
       }
@@ -185,10 +197,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         message: `Check your inbox — we sent a sign-in link to ${email}.`,
       };
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Cannot reach the SEKH server right now. Your work still saves locally in Guest mode.';
+      const msg = toFriendlyError(
+        err,
+        "Couldn't reach sign-in right now. Try again shortly, or continue in Guest mode."
+      );
       setError(msg);
       return { ok: false, error: msg };
     }

@@ -6,6 +6,7 @@ import {
   dedupeReminders,
   reminderDedupeKey,
 } from '../../../lib/guestSync';
+import { toFriendlyError } from '../../../lib/friendlyError';
 import type { TodoItem } from '../types';
 import type { Reminder } from '../../../types/reminder';
 
@@ -71,19 +72,31 @@ export function useIntegrationDispatch() {
           content,
         }),
       }).catch(() => {
-        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+        throw new Error("Couldn't reach Notion right now. Please try again in a moment.");
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) {
-        throw new Error(data.error || `Notion sync failed with status ${response.status}`);
+        if (response.status === 401) {
+          throw new Error('Sign in first to push notes to Notion.');
+        }
+        throw new Error(
+          toFriendlyError(
+            data.error,
+            "Couldn't save to Notion right now. Check your connection in Settings."
+          )
+        );
       }
 
       setNotionStatus({ loading: false, done: true, error: null, url: data.url });
       setTimeout(() => setNotionStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Notion push failed';
-      setNotionStatus({ loading: false, done: false, error: msg, url: null });
+      setNotionStatus({
+        loading: false,
+        done: false,
+        error: toFriendlyError(err, "Couldn't save to Notion right now. Please try again."),
+        url: null,
+      });
     }
   };
 
@@ -99,12 +112,20 @@ export function useIntegrationDispatch() {
           content,
         }),
       }).catch(() => {
-        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+        throw new Error("Couldn't reach Jira right now. Please try again in a moment.");
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) {
-        throw new Error(data.error || `Jira sync failed with status ${response.status}`);
+        if (response.status === 401) {
+          throw new Error('Sign in first to create Jira issues.');
+        }
+        throw new Error(
+          toFriendlyError(
+            data.error,
+            "Couldn't create that Jira issue right now. Check your connection in Settings."
+          )
+        );
       }
 
       setJiraStatus({
@@ -116,8 +137,13 @@ export function useIntegrationDispatch() {
       });
       setTimeout(() => setJiraStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Jira push failed';
-      setJiraStatus({ loading: false, done: false, error: msg, url: null, issueKey: null });
+      setJiraStatus({
+        loading: false,
+        done: false,
+        error: toFriendlyError(err, "Couldn't create that Jira issue right now. Please try again."),
+        url: null,
+        issueKey: null,
+      });
     }
   };
 
@@ -133,19 +159,30 @@ export function useIntegrationDispatch() {
           content,
         }),
       }).catch(() => {
-        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+        throw new Error("Couldn't reach Slack right now. Please try again in a moment.");
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) {
-        throw new Error(data.error || `Slack push failed with status ${response.status}`);
+        if (response.status === 401) {
+          throw new Error('Sign in first to post updates to Slack.');
+        }
+        throw new Error(
+          toFriendlyError(
+            data.error,
+            "Couldn't post to Slack right now. Check your connection in Settings."
+          )
+        );
       }
 
       setSlackStatus({ loading: false, done: true, error: null });
       setTimeout(() => setSlackStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Slack push failed';
-      setSlackStatus({ loading: false, done: false, error: msg });
+      setSlackStatus({
+        loading: false,
+        done: false,
+        error: toFriendlyError(err, "Couldn't post to Slack right now. Please try again."),
+      });
     }
   };
 
@@ -254,21 +291,44 @@ export function useIntegrationDispatch() {
           })),
         }),
       }).catch(() => {
-        throw new Error(`Cannot reach backend server at ${API_BASE_URL}. Ensure server is running.`);
+        throw new Error("Couldn't reach Google Calendar right now. Please try again in a moment.");
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) {
-        throw new Error(data.error || `Google Calendar sync failed (${response.status})`);
+        if (response.status === 401) {
+          throw new Error('Sign in first to push next steps to Google Calendar.');
+        }
+        throw new Error(
+          toFriendlyError(
+            data.error,
+            "Couldn't add those to Google Calendar right now. Check your connection in Settings."
+          )
+        );
       }
 
       const firstUrl = data.events?.[0]?.url || data.url || null;
       setCalendarStatus({ loading: false, done: true, error: null, url: firstUrl });
       setTimeout(() => setCalendarStatus((s) => ({ ...s, done: false })), 8000);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Calendar push failed';
-      setCalendarStatus({ loading: false, done: false, error: msg, url: null });
+      setCalendarStatus({
+        loading: false,
+        done: false,
+        error: toFriendlyError(
+          err,
+          "Couldn't add those to Google Calendar right now. Please try again."
+        ),
+        url: null,
+      });
     }
+  };
+
+  const clearDispatchErrors = () => {
+    setNotionStatus((s) => ({ ...s, error: null }));
+    setJiraStatus((s) => ({ ...s, error: null }));
+    setSlackStatus((s) => ({ ...s, error: null }));
+    setRemindersStatus((s) => ({ ...s, error: null }));
+    setCalendarStatus((s) => ({ ...s, error: null }));
   };
 
   const resetDispatchStatuses = () => {
@@ -290,6 +350,7 @@ export function useIntegrationDispatch() {
     pushToSlack,
     addTodosToReminders,
     pushTodosToCalendar,
+    clearDispatchErrors,
     resetDispatchStatuses,
   };
 }

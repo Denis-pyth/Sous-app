@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { toFriendlyError } from '../../../lib/friendlyError';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 export const MAX_VOICE_SECONDS = 120;
@@ -344,15 +345,24 @@ export function useVoiceDictation(onTranscript: (text: string) => void) {
             if (response.status === 429 && data.requiresAuth) {
               setVoiceRequiresAuth(true);
             }
-            throw new Error(data.error || `Transcription failed (${response.status})`);
+            throw new Error(
+              toFriendlyError(
+                data.error,
+                "Couldn't transcribe that recording right now. Try again or switch to Write."
+              )
+            );
           }
 
           if (data.transcript) {
             onTranscript(data.transcript);
           }
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to transcribe voice note.';
-          setVoiceError(msg);
+          setVoiceError(
+            toFriendlyError(
+              err,
+              "Couldn't transcribe that recording right now. Try again or switch to Write."
+            )
+          );
         } finally {
           setVoiceState('idle');
         }

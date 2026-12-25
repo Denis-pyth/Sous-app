@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { toFriendlyError } from '../../../lib/friendlyError';
 import type { CaptureRequest, CaptureResponse, StandupFormat } from '../../../types/contracts';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -50,8 +51,10 @@ export function useCaptureMutation() {
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
         throw new CaptureError(
-          errData.error ||
-            'Could not compile your update right now. Your draft is safely saved locally — please try again shortly.',
+          toFriendlyError(
+            errData.error,
+            'Could not compile your update right now. Your draft is saved locally — try again in a moment.'
+          ),
           {
             status: response.status,
             requiresAuth: Boolean(response.status === 429 && errData.requiresAuth),

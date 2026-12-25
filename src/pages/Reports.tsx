@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
 import { MarkdownDocument } from '../components/MarkdownDocument';
+import { InlineNotice } from '../components/InlineNotice';
 import {
   DateRangePicker,
   createPresetRange,
@@ -597,18 +598,22 @@ export function Reports() {
               </div>
 
               {rateLimitNotice && (
-                <div className="px-5 py-3 bg-danger-bg border-b border-danger/25 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-danger">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {rateLimitNotice.message} Showing an offline summary compiled from your local entries below.
-                    </span>
-                  </div>
-                  {rateLimitNotice.requiresAuth && (
-                    <Link to="/auth" className="font-semibold underline shrink-0 whitespace-nowrap">
-                      Sign in free →
-                    </Link>
-                  )}
+                <div className="px-5 pt-4">
+                  <InlineNotice
+                    tone="error"
+                    message={`${rateLimitNotice.message} Showing an offline summary from your local entries below.`}
+                    onDismiss={() => setRateLimitNotice(null)}
+                    action={
+                      rateLimitNotice.requiresAuth ? (
+                        <Link
+                          to="/auth"
+                          className="text-[12px] font-semibold text-accent hover:underline whitespace-nowrap"
+                        >
+                          Sign in free →
+                        </Link>
+                      ) : undefined
+                    }
+                  />
                 </div>
               )}
 

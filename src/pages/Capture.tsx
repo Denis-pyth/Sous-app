@@ -110,6 +110,7 @@ export function Capture() {
     pushToSlack,
     addTodosToReminders,
     pushTodosToCalendar,
+    clearDispatchErrors,
     resetDispatchStatuses,
   } = useIntegrationDispatch();
 
@@ -352,6 +353,7 @@ export function Capture() {
             onDismissRestored={dismissRestoredNotice}
             error={captureMutation.error?.message}
             errorRequiresAuth={Boolean(captureMutation.error?.requiresAuth)}
+            onDismissError={() => captureMutation.reset()}
             resetNonce={resetNonce}
           />
         </div>
@@ -378,6 +380,7 @@ export function Capture() {
                 jiraError={jiraStatus.error}
                 jiraUrl={jiraStatus.url}
                 jiraIssueKey={jiraStatus.issueKey}
+                onDismissErrors={clearDispatchErrors}
               />
 
               {result.todos.length > 0 && (
@@ -392,6 +395,7 @@ export function Capture() {
                   isPushingCalendar={calendarStatus.loading}
                   isCalendarDone={calendarStatus.done}
                   calendarError={calendarStatus.error}
+                  onDismissErrors={clearDispatchErrors}
                 />
               )}
             </>

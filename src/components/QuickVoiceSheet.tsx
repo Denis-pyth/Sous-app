@@ -7,11 +7,11 @@ import {
   Play,
   Loader2,
   CheckCircle2,
-  AlertCircle,
   ArrowRight,
   RotateCcw,
 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { InlineNotice } from './InlineNotice';
 import { useVoiceDictation } from '../features/capture/hooks/useVoiceDictation';
 import { useWorkJournal } from '../features/journal/useWorkJournal';
 import { DATA_SYNCED_EVENT } from '../lib/guestSync';
@@ -227,33 +227,36 @@ export function QuickVoiceSheet({ isOpen, onClose }: QuickVoiceSheetProps) {
 
         {/* Error notice with 429 Sign-in CTA */}
         {voiceError && (
-          <div className="w-full flex items-start justify-between gap-3 p-3 rounded-[8px] bg-danger-bg border border-danger/25 text-[12.5px] text-danger text-left">
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="break-words">{voiceError}</span>
-            </div>
-            {voiceRequiresAuth ? (
-              <Link
-                to="/auth"
-                onClick={handleClose}
-                className="font-semibold underline shrink-0 whitespace-nowrap"
-              >
-                Sign in free →
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  clearVoiceError();
-                  toggleRecording();
-                }}
-                className="inline-flex items-center gap-1 font-medium underline shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                Retry
-              </button>
-            )}
-          </div>
+          <InlineNotice
+            tone="error"
+            className="w-full text-left"
+            message={voiceError}
+            onDismiss={clearVoiceError}
+            autoDismissMs={voiceRequiresAuth ? 0 : 9000}
+            action={
+              voiceRequiresAuth ? (
+                <Link
+                  to="/auth"
+                  onClick={handleClose}
+                  className="text-[12px] font-semibold text-accent hover:underline whitespace-nowrap"
+                >
+                  Sign in free →
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearVoiceError();
+                    toggleRecording();
+                  }}
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-ink hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+              )
+            }
+          />
         )}
 
         {/* Saved Notice */}

@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Calendar, Check, ArrowRight } from 'lucide-react';
+import { InlineNotice } from '../../../components/InlineNotice';
 import type { TodoItem } from '../types';
 
 interface ExtractedTodoListProps {
@@ -13,6 +14,7 @@ interface ExtractedTodoListProps {
   isPushingCalendar?: boolean;
   isCalendarDone?: boolean;
   calendarError?: string | null;
+  onDismissErrors?: () => void;
 }
 
 export function ExtractedTodoList({
@@ -25,6 +27,7 @@ export function ExtractedTodoList({
   isPushingCalendar,
   isCalendarDone,
   calendarError,
+  onDismissErrors,
 }: ExtractedTodoListProps) {
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
     () => new Set(todos.map((_, i) => i))
@@ -240,20 +243,24 @@ export function ExtractedTodoList({
       )}
 
       {(error || calendarError) && (
-        <div
-          role="alert"
-          className="px-3.5 py-2.5 rounded-[8px] bg-danger-bg text-danger text-[12.5px] border border-danger/20 space-y-1"
-        >
-          {error && <p>{error}</p>}
-          {calendarError && (
-            <p>
-              <strong>Google Calendar:</strong> {calendarError}{' '}
-              <Link to="/settings" className="underline font-semibold ml-1">
-                Settings →
-              </Link>
-            </p>
-          )}
-        </div>
+        <InlineNotice
+          tone="error"
+          onDismiss={onDismissErrors}
+          autoDismissMs={9000}
+          message={
+            <>
+              {error && <p>{error}</p>}
+              {calendarError && (
+                <p>
+                  <strong className="font-medium text-ink">Google Calendar:</strong> {calendarError}{' '}
+                  <Link to="/settings" className="text-accent font-medium hover:underline ml-1">
+                    Settings →
+                  </Link>
+                </p>
+              )}
+            </>
+          }
+        />
       )}
     </div>
   );
