@@ -136,11 +136,19 @@ export function ReminderItem({
             type="button"
             disabled={isPushingCalendar}
             onClick={() => onPushToCalendar(reminder)}
-            className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[6px] border border-line bg-surface hover:border-line-focus text-[11.5px] font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer disabled:opacity-40"
-            aria-label="Push to Calendar"
+            className="inline-flex items-center justify-center gap-1.5 h-7 px-1.5 sm:px-2.5 rounded-[6px] border border-line bg-surface hover:border-line-focus text-[11.5px] font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer disabled:opacity-40"
+            aria-label="Add to Google Calendar"
+            title="Add to Google Calendar"
           >
-            <CalendarPlus className="w-3 h-3 text-accent" aria-hidden="true" />
-            <span>{isPushingCalendar ? 'Syncing…' : 'Calendar'}</span>
+            <CalendarPlus
+              className={`w-3.5 h-3.5 sm:w-3 sm:h-3 text-accent ${
+                isPushingCalendar ? 'animate-pulse' : ''
+              }`}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">
+              {isPushingCalendar ? 'Syncing…' : 'Calendar'}
+            </span>
           </button>
         )}
 
